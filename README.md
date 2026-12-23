@@ -33,7 +33,7 @@ Run `setup` once in the editor it prints. To update later, `git pull` and run th
 
 ## Users
 
-Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). Any other Google account that signs in gets `viewer`: Dashboard, Ledger, reports and Diary abstract, with downloads. Do not share the Sheet itself with members.
+Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). `viewer` sees Dashboard, Ledger, reports and Diary abstract, with downloads. Do not share the Sheet itself with members.
 
 ## Security
 

@@ -19,8 +19,9 @@ function doPost(ev) {
   try {
     const req = JSON.parse(ev.postData.contents);
     const email = verify(req.token);
-    const role = email && (roleOf(email) || 'viewer');
+    const role = email && roleOf(email);
     if (!email) return reply({ error: 'auth' });
+    if (!role) return reply({ error: 'No access for ' + email });
     if (req.action === 'load') {
       return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer'), users: role === 'admin' ? readUsers() : [] });
     }

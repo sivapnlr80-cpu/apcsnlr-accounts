@@ -350,7 +350,7 @@ window.addEventListener('load',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';boot()}});
   if(token){bump();boot()}
-  else{$('main').innerHTML='<div class="card"><p>Sign in with your Google account.</p><div id="gbtn"></div></div>';google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
+  else{$('main').innerHTML='<div class="card"><p>Sign in with your approved Google account.</p><div id="gbtn"></div></div>';google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});
