@@ -37,11 +37,10 @@ function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';
 const view=()=>VIEWS[location.hash.slice(1)]?location.hash.slice(1):'home';
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
-const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button data-act="xlsx">Download Excel</button></div>`;
+const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 let sheet=[];
-const LETTERHEAD=['THE ANDHRA PRADESH CO-OPERATIVE SERVICE ASSOCIATION, AMARAVATHI','DISTRICT UNIT: SPSR NELLORE','(REGD.NO.294/1970)','(Recognized by Govt. of A.P. in G.O. Ms. No. 523 GA (Ser.Wel-I) Dept. dt. 25.11.2005) (Read with G.O.Ms.No.372 GAD dated 08.07.1986)'];
 const V={
 home(){
   const b=balances('9999'),net=periodNet(fy(),'9999');
@@ -231,12 +230,10 @@ document.addEventListener('click',async ev=>{
   }
   else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
   else if(t.dataset.act==='xlsx'){
-    if(!window.XLSX) return toast('Excel library not loaded');
-    const ws=XLSX.utils.aoa_to_sheet([...LETTERHEAD.map(l=>[l]),[],...sheet]),wb=XLSX.utils.book_new();
-    ws['!cols']=view()==='rp'?[{wch:8},{wch:42},{wch:14},{wch:3},{wch:8},{wch:42},{wch:14}]:[{wch:28},{wch:42},{wch:24},{wch:14},{wch:14},{wch:14},{wch:14}];
-    XLSX.utils.book_append_sheet(wb,ws,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30));
-    download(`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`,new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})]));
+    if(!window.ExcelJS) return toast('Excel library not loaded');
+    exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`).catch(fail);
   }
+  else if(t.dataset.act==='pdf') exportPdf(sheet,`APCSNLR_${view()}_${ui.from}_${ui.to}`);
   else if(t.dataset.act==='backup') download(`APCSNLR_backup_${today}.json`,JSON.stringify({config:{...cfg,enc:undefined},entries:all(),diary:Object.values(diary)}));
 });
 document.addEventListener('submit',async ev=>{

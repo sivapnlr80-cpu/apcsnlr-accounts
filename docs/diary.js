@@ -37,7 +37,7 @@ V.diary=function(){
     sheet=[[`Diary ${y} Abstract`],['Division','Office / Sub-division',...HEAD_],...lines.map(l=>l.slice(0,11)),[],['Item','Received from State','Issued','Balance'],...stock,[],['Cost payable to State',cost],['Paid (cash book)',paid],['Balance to pay',cost-paid]];
     return bar+`<div class="two"><div class="card"><h3>Stock</h3>${table(['Item','From State','Issued','Balance'],stock.map(s=>[s[0],s[1],s[2],`<span class="${s[3]<0?'out':''}">${s[3]}</span>`]),[1,2,3])}</div>
     <div class="card"><h3>State payment</h3>${table(['','₹'],[['Cost (small, big, APJAC share)',fmt(cost)],['Paid (from cash book)',fmt(paid)],row(['Balance',fmt(cost-paid)],'t')],[1])}</div></div>
-    <div class="row"><button data-act="xlsx">Download Excel</button></div><div class="card">${table(['Division','Office / Sub-division',...HEAD_],lines.map(l=>row([esc(l[0]),esc(l[1]),...l.slice(2,11).map(fmt)],l[11]?'t':'')),[2,3,4,5,6,7,8,9,10])}</div>`;
+    <div class="row"><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div><div class="card">${table(['Division','Office / Sub-division',...HEAD_],lines.map(l=>row([esc(l[0]),esc(l[1]),...l.slice(2,11).map(fmt)],l[11]?'t':'')),[2,3,4,5,6,7,8,9,10])}</div>`;
   }
 
   if(DV.tab==='list'){
@@ -51,7 +51,7 @@ V.diary=function(){
     const divs=[...new Set(R.map(r=>r.div))].sort();
     const L=R.filter(r=>(!DV.div||r.div===DV.div)&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
     sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Division','Office / Sub-division',...HEAD_,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','',...COLS_.map(f=>sum(L,f))]];
-    return bar+`<div class="row"><label>Division<select data-dv="div"><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button></div>
+    return bar+`<div class="row"><label>Division<select data-dv="div"><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>
     <p>Due <b>₹${fmt(sum(L,'tot'))}</b> · Received <b class="in">₹${fmt(sum(L,'rec'))}</b> · Balance <b class="out">₹${fmt(sum(L,'bal'))}</b></p>
     <div class="card">${table(['Name','Due','Received','Balance','S/B/P/Bag',''],L.map(r=>[`${esc(r.n)}<div class="mu">${esc(r.sub)}</div>`,fmt(r.tot),fmt(r.rec),fmt(r.bal),`${num(r.s)}/${num(r.bg)}/${num(r.po)}/${num(r.bag)}`,canWrite?`<button data-collect="${esc(r.id)}">Collect</button> <button data-party="${esc(r.id)}">✎</button>`:'']),[1,2,3])}</div>`;
   }
