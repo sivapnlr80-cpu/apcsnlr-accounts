@@ -21,7 +21,7 @@ jobs:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
           SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
         run: |
-          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '%s' "$CLASPRC_JSON" | tr -d '\r\n' > ~/.clasprc.json
           id=$(grep -o 'AKfy[A-Za-z0-9_-]*' docs/config.js)
           mkdir gas && cd gas
           printf '{"scriptId":"%s","rootDir":"."}' "$SCRIPT_ID" > .clasp.json
