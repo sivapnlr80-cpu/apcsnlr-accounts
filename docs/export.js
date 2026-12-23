@@ -1,4 +1,19 @@
-const LETTERHEAD=[['THE ANDHRA PRADESH CO-OPERATIVE SERVICE ASSOCIATION, AMARAVATHI',14],['DISTRICT UNIT: SPSR NELLORE',12],['(REGD.NO.294/1970)',11],['(Recognized by Govt. of A.P. in G.O. Ms. No. 523 GA (Ser.Wel-I) Dept. dt. 25.11.2005) (Read with G.O.Ms.No.372 GAD dated 08.07.1986)',9]];
+function letterhead(){
+  const c=document.createElement('canvas'),x=c.getContext('2d'),[l,r]=document.querySelectorAll('header img');
+  c.width=2400;c.height=456;x.scale(3,3);x.fillStyle='#fff';x.fillRect(0,0,800,152);
+  const put=(img,left)=>{if(!img?.naturalWidth) return;const k=Math.min(120/img.naturalWidth,120/img.naturalHeight),w=img.naturalWidth*k,h=img.naturalHeight*k;x.drawImage(img,left?(120-w)/2:680+(120-w)/2,(144-h)/2,w,h)};
+  put(l,1);put(r);
+  x.textAlign='center';
+  for(const [t,y,f,col] of [
+    ['THE ANDHRA PRADESH CO-OPERATIVE SERVICE',24,'bold 21px','#0d47a1'],
+    ['ASSOCIATION, AMARAVATHI',49,'bold 21px','#0d47a1'],
+    ['DISTRICT UNIT: SPSR NELLORE',76,'bold 17px','#e65100'],
+    ['(REGD.NO.294/1970)',97,'bold 13px','#b71c1c'],
+    ['(Recognized by Govt. of A.P. in G.O. Ms. No. 523 GA (Ser.Wel-I) Dept. dt. 25.11.2005)',118,'11px','#1f2a44'],
+    ['(Read with G.O.Ms.No.372 GAD dated 08.07.1986)',133,'11px','#1f2a44']]){x.font=f+' "Trebuchet MS",Arial,sans-serif';x.fillStyle=col;x.fillText(t,400,y,550)}
+  'd32f2f f57c00 fbc02d 2e7d32 1565c0 6a1b9a'.split(' ').forEach((h,i)=>{x.fillStyle='#'+h;x.fillRect(i*800/6,147,800/6+1,4)});
+  return c.toDataURL();
+}
 
 const SIGNS=['TREASURER','SECRETARY','PRESIDENT'];
 const headRow=(b,i)=>!i||(!b[i-1].length&&b[i].every(x=>typeof x==='string'));
@@ -39,16 +54,9 @@ async function exportXlsx(rows,tab,file){
     r.getCell(1).alignment={horizontal:'center',vertical:'middle',wrapText:true};
     r.height=Math.ceil(text.length*size/8/sum())*size*1.4+3;
   };
-  const img=document.querySelector('header img');
-  if(img?.naturalWidth){
-    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
-    ws.addRow([]).height=52;
-    const px=w.map(x=>x*7+5),h=66,wd=h*c.width/c.height;
-    let x=(px.reduce((a,b)=>a+b,0)-wd)/2,col=0;
-    while(x>px[col]) x-=px[col++];
-    ws.addImage(wb.addImage({base64:c.toDataURL(),extension:'png'}),{tl:{nativeCol:col,nativeColOff:Math.round(x*9525),nativeRow:0,nativeRowOff:0},ext:{width:wd,height:h}});
-  }
-  for(const [t,s] of LETTERHEAD) center(t,s,s>9);
+  const hw=Math.round(w.reduce((a,x)=>a+x*7+5,0));
+  ws.addRow([]).height=hw*.19*.75+6;
+  ws.addImage(wb.addImage({base64:letterhead(),extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:0,nativeRowOff:0},ext:{width:hw,height:Math.round(hw*.19)}});
   center(head.join(' '),12);
   ws.addRow([]);
 
