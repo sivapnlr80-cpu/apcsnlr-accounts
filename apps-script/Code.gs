@@ -55,7 +55,7 @@ function verify(token) {
   const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) return null;
   const t = JSON.parse(res.getContentText());
-  const clientId = PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
+  const clientId = typeof CLIENT_ID !== 'undefined' ? CLIENT_ID : PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
   const left = Number(t.exp) - Math.floor(Date.now() / 1000);
   if (!clientId || t.aud !== clientId || String(t.email_verified) !== 'true' || left <= 0) return null;
   const email = t.email.toLowerCase();

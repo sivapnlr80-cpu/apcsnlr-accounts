@@ -17,6 +17,20 @@ Web accounting app (mobile and desktop). Site: GitHub Pages (`docs/`). Data: you
 
 Diary tab: stock from State, yearly dues (admin sets), division-wise distribution, collection and balance. Use **Collect** so the receipt goes into the cash book and the party balance together.
 
+## Deploy with clasp (replaces steps 1, 3, 4)
+
+First do step 2, and switch on the Apps Script API at https://script.google.com/home/usersettings. Then in Google Cloud Shell (https://shell.cloud.google.com):
+
+```bash
+git clone https://github.com/sivapnlr80-cpu/apcsnlr-accounts
+```
+
+```bash
+bash apcsnlr-accounts/scripts/deploy.sh YOUR-CLIENT-ID.apps.googleusercontent.com
+```
+
+Run `setup` once in the editor it prints. To update later, `git pull` and run the same command.
+
 ## Users
 
 Add rows in the Sheet's `Users` tab: email, role (`admin`, `editor`, `viewer`). Do not share the Sheet itself with members.
