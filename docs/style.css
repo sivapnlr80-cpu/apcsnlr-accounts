@@ -46,7 +46,8 @@ header{border:0}
 #print td{border:1px solid #000;padding:3px 5px}
 #print .n{text-align:right}
 #print .h td{font-weight:700;text-align:center;background:#e7ebf0;print-color-adjust:exact}
-#print .b td,#print .sign td{font-weight:700}
-#print .gap td,#print .sign td{border:0}
+#print .b td{font-weight:700}
+#print .gap td{border:0}
+#print .sign{display:flex;justify-content:space-between;margin-top:60px;font-weight:700;break-inside:avoid}
 #print .gap td{height:10px}
 }

@@ -1,6 +1,6 @@
 const LETTERHEAD=[['THE ANDHRA PRADESH CO-OPERATIVE SERVICE ASSOCIATION, AMARAVATHI',14],['DISTRICT UNIT: SPSR NELLORE',12],['(REGD.NO.294/1970)',11],['(Recognized by Govt. of A.P. in G.O. Ms. No. 523 GA (Ser.Wel-I) Dept. dt. 25.11.2005) (Read with G.O.Ms.No.372 GAD dated 08.07.1986)',9]];
 
-const sign=r=>r.includes('Treasurer');
+const SIGNS=['TREASURER','SECRETARY','PRESIDENT'];
 const headRow=(b,i)=>!i||(!b[i-1].length&&b[i].every(x=>typeof x==='string'));
 const boldRow=r=>r.some(x=>/^(Grand Total|Total.*|Opening.*|Closing.*|Surplus|Deficit|Balance to pay)$/.test(x));
 
@@ -10,12 +10,12 @@ function exportPdf(rows,name){
   const n=Math.max(...body.map(r=>r.length));
   const tr=(r,i)=>{
     const h=headRow(body,i);
-    const cls=!r.length?'gap':sign(r)?'sign':h?'h':boldRow(r)?'b':'';
+    const cls=!r.length?'gap':h?'h':boldRow(r)?'b':'';
     return `<tr class="${cls}">${r.length?Array.from({length:n},(_,j)=>{const v=r[j]??'';return typeof v==='number'?`<td class="n">${v.toLocaleString('en-IN')}</td>`:`<td>${esc(v)}</td>`}).join(''):`<td colspan="${n}"></td>`}</tr>`;
   };
   document.getElementById('print')?.remove();
   const d=document.createElement('div');d.id='print';
-  d.innerHTML=`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table>`;
+  d.innerHTML=`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table><div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}</div>`;
   document.body.append(d);
   const title=document.title;document.title=name;
   addEventListener('afterprint',()=>{document.title=title},{once:true});
@@ -27,7 +27,7 @@ async function exportXlsx(rows,tab,file){
   while(body.length&&!body[0].length) body.shift();
   const n=Math.max(...body.map(r=>r.length));
   const len=v=>typeof v==='number'?v.toLocaleString('en-IN').length+3:String(v??'').length;
-  let w=Array.from({length:n},(_,i)=>Math.min(45,Math.max(4,...body.filter(r=>!sign(r)).map(r=>len(r[i])+2))));
+  let w=Array.from({length:n},(_,i)=>Math.min(45,Math.max(4,...body.map(r=>len(r[i])+2))));
   const sum=()=>w.reduce((a,b)=>a+b,0);
   if(sum()<90){const k=90/sum();w=w.map(x=>x*k)}
   const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(tab,{pageSetup:{paperSize:9,orientation:sum()>100?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.4,bottom:.5,header:.2,footer:.2}},headerFooter:{oddFooter:'&CPage &P of &N'}});
@@ -60,13 +60,19 @@ async function exportXlsx(rows,tab,file){
     const bold=isHead||boldRow(v);
     for(let j=1;j<=n;j++){
       const c=r.getCell(j),num=typeof c.value==='number';
-      c.font={name:'Arial',size:10,bold:bold||sign(v)};
-      c.alignment={vertical:'middle',wrapText:!sign(v),horizontal:isHead?'center':num?'right':'left'};
+      c.font={name:'Arial',size:10,bold};
+      c.alignment={vertical:'middle',wrapText:true,horizontal:isHead?'center':num?'right':'left'};
       if(num) c.numFmt=Number.isInteger(c.value)?'#,##0':'#,##0.00';
-      if(!sign(v)) c.border={top:line,bottom:line,left:line,right:line};
+      c.border={top:line,bottom:line,left:line,right:line};
       if(isHead) c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE7EBF0'}};
     }
   });
+  ws.addRow([]).height=48;
+  const s=document.createElement('canvas'),sw=Math.round(w.reduce((a,x)=>a+x*7+5,0)),x=s.getContext('2d');
+  s.width=sw*3;s.height=60;x.scale(3,3);x.font='bold 13px Arial';
+  SIGNS.forEach((t,i)=>{x.textAlign=['left','center','right'][i];x.fillText(t,sw*i/2,14)});
+  ws.addImage(wb.addImage({base64:s.toDataURL(),extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:ws.rowCount,nativeRowOff:0},ext:{width:sw,height:20}});
+  ws.addRow([]).height=20;
   ws.pageSetup.printTitlesRow=`${top}:${top}`;
   download(file,new Blob([await wb.xlsx.writeBuffer()]));
 }

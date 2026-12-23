@@ -103,7 +103,6 @@ rp(){
     ...Array.from({length:Math.max(L.length,M.length)},(_,i)=>[...(L[i]||['','','']).slice(0,3),'',...(M[i]||['','','']).slice(0,3)])];
   const FL=foot(tr,op,'Opening Balance'),FP=foot(tp,cl,'Closing Balance');
   FL.forEach((f,i)=>sheet.push([...f,'',...FP[i]]));
-  sheet.push([],[],['Treasurer','','Secretary','','','','President']);
   const tbl=(name,a,f)=>`<div class="card"><h3>${name}</h3>${table(['#','Particulars','Amount ₹'],[...a.map(r=>row([r[0],esc(r[1]),fmt(r[2])],r[3]?'s':'')),...f.map((r,i)=>row([r[0],r[1],fmt(r[2])],i===1?'':'t'))],[2])}</div>`;
   const diff=tr+op-tp-cl;
   return range()+`<div class="row"><button data-set="detail" data-v="${!ui.detail}">${ui.detail?'Summary view':'Detailed view'}</button></div><h3>${title}</h3>${Math.abs(diff)>.5?`<p class="out">Bank column not tallied by ₹${fmt(diff)}. Check bank entries in Day Book.</p>`:''}<div class="two">${tbl('Receipts',L,FL)}${tbl('Payments',M,FP)}</div>`;
