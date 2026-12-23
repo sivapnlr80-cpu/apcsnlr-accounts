@@ -34,7 +34,8 @@ function balances(to){
 const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e.h);if(ty==='income'||ty==='expense')r[e.h]=(r[e.h]||0)+((e.s==='R')===(ty==='income')?1:-1)*amt(e)}return r};
 
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
-const view=()=>VIEWS[location.hash.slice(1)]?location.hash.slice(1):'home';
+const allowed=v=>canWrite||!['add','daybook','heads'].includes(v);
+const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
 const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>`;
@@ -52,7 +53,6 @@ home(){
   <div class="card"><h3>Recent entries</h3>${table(['Date','Particulars','₹'],all().slice(-10).reverse().map(e=>[dmy(e.d),esc(e.p||hname(e.h)),`<span class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}${fmt(amt(e))}</span>`]),[2])}</div></div>`;
 },
 add(){
-  if(!canWrite) return '<div class="card">You have view-only access. Ask the owner for Contributor access.</div>';
   const d=ui.draft,k=ui.kind,T=k==='T';
   const seg=(key,items)=>`<div class="seg">${items.map(([v,l])=>`<button type="button" data-set="${key}" data-v="${v}" class="${ui[key]===v?'on':''}">${l}</button>`).join('')}</div>`;
   const banks=Object.entries(heads()).filter(([,v])=>v[1]==='bank').map(([key,v])=>`<option value="${esc(key)}" ${d.bank===key?'selected':''}>${esc(v[0])}</option>`).join('');
@@ -152,7 +152,7 @@ heads(){
 function render(){
   if(!ready) return;
   const v=view();
-  $('nav').innerHTML=Object.entries(VIEWS).map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}">${l}</a>`).join('')+'<button id="out">Sign out</button>';
+  $('nav').innerHTML=Object.entries(VIEWS).filter(([k])=>allowed(k)).map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}">${l}</a>`).join('')+'<button id="out">Sign out</button>';
   $('main').innerHTML=V[v]();
 }
 function refresh(){
@@ -350,7 +350,7 @@ window.addEventListener('load',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';boot()}});
   if(token){bump();boot()}
-  else{$('main').innerHTML='<div class="card"><p>Sign in with your approved Google account.</p><div id="gbtn"></div></div>';google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
+  else{$('main').innerHTML='<div class="card"><p>Sign in with your Google account.</p><div id="gbtn"></div></div>';google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});

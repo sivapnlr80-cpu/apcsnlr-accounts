@@ -19,11 +19,10 @@ function doPost(ev) {
   try {
     const req = JSON.parse(ev.postData.contents);
     const email = verify(req.token);
-    const role = email && roleOf(email);
+    const role = email && (roleOf(email) || 'viewer');
     if (!email) return reply({ error: 'auth' });
-    if (!role) return reply({ error: 'No access for ' + email });
     if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(), users: role === 'admin' ? readUsers() : [] });
+      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer'), users: role === 'admin' ? readUsers() : [] });
     }
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -183,8 +182,11 @@ function saveEntries(list, email) {
   appendAudit(logs);
 }
 
-function readDiary() {
-  return sheet('Diary').getDataRange().getValues().slice(1).map((r) => ({ id: r[0], data: r[1] }));
+function readDiary(hideNames) {
+  return sheet('Diary').getDataRange().getValues().slice(1).map((r) => ({
+    id: r[0],
+    data: hideNames && String(r[1])[0] === '{' ? JSON.stringify(Object.assign(JSON.parse(r[1]), { n: '' })) : r[1],
+  }));
 }
 
 function saveDiary(list, email) {

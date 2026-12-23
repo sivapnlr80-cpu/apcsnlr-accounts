@@ -18,10 +18,11 @@ async function saveParties(list){
 const smallFor=(due,kit)=>{for(const [a,q] of kit.split(',').map(x=>x.split(':').map(Number)).sort((a,b)=>b[0]-a[0]))if(due>=a)return q||0;return 0};
 
 V.diary=function(){
+  if(!canWrite) DV.tab='abstract';
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
   const years=[...new Set([y,+today.slice(0,4),...Object.values(diary).map(r=>r.y)])].sort();
   const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
-  <div class="seg">${[['abstract','Abstract'],['list','Societies & Members'],['setup','Stock & Rates']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`;
+  ${canWrite?`<div class="seg">${[['abstract','Abstract'],['list','Societies & Members'],['setup','Stock & Rates']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
   const stock=[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)]);
 
   if(DV.tab==='abstract'){
