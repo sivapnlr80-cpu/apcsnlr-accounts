@@ -13,7 +13,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null;
+let canWrite=false,isAdmin=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[];
 let ui={from:fy(),to:today,head:'diary',detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
@@ -141,10 +141,12 @@ heads(){
   return `<div class="card"><h3>Opening balances (before first entry)</h3>${table(['Ledger','Type','Opening ₹'],[['cash',['Cash in hand','asset']],...Object.entries(heads()).filter(([,v])=>['bank','asset','liability'].includes(v[1]))].map(([k,v])=>[esc(v[0]),TYPES[v[1]],`<input type="number" step="0.01" data-open="${esc(k)}" value="${num(cfg.open[k])}" ${dis}>`]))}</div>
   <form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><button class="pri" ${dis}>Add</button></div></form>
   <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}<p><button data-act="backup">Download full backup</button></p></div>
-  <div class="card"><h3>Books & security</h3><p class="mu">Signed in: ${esc(me)}. Users and roles are managed in the “Users” tab of the Google Sheet.</p>
+  <div class="card"><h3>Books & security</h3><p class="mu">Signed in: ${esc(me)}. </p>
   <div class="row"><label>Lock entries up to<input type="date" id="lock" value="${esc(cfg.lock)}" ${dis}></label></div>
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
-  ${cfg.enc?'<p>Encryption: ON (AES-256)</p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`;
+  ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>${isAdmin?`
+  <form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
+  ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`:''}`;
 }};
 
 function render(){
@@ -227,6 +229,21 @@ document.addEventListener('click',async ev=>{
     for(const q of all().filter(q=>q.id===e.id||(e.k&&q.k===e.k))){const {id,...r}=q;out[id]={...r,x:1}}
     try{await save(out);toast('Deleted')}catch(err){fail(err)}
   }
+  else if(t.dataset.udel){
+    if(!confirm(`Remove ${t.dataset.udel}?`)) return;
+    try{await api('user',{email:t.dataset.udel,role:''});await load();toast('User removed');render()}catch(err){fail(err)}
+  }
+  else if(t.dataset.act==='decrypt'){
+    if(!confirm('Turn off encryption? All data will be readable in the Google Sheet. It cannot be turned on again once there are entries.')) return;
+    try{
+      toast('Decrypting… keep this tab open',true);
+      await load();
+      await api('decrypt',{
+        entries:Object.entries(rows).map(([id,e])=>({id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x?1:0,m:e.m||''})),
+        diary:Object.entries(diary).map(([id,r])=>({id,data:JSON.stringify(r)}))});
+      cfg.enc=null;key=null;toast('Encryption is off');render();
+    }catch(err){fail(err)}
+  }
   else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
   else if(t.dataset.act==='xlsx'){
     if(!window.ExcelJS) return toast('Excel library not loaded');
@@ -245,6 +262,8 @@ document.addEventListener('submit',async ev=>{
       const k=await derive($('pw').value,cfg.enc.salt);
       try{await open_(k,cfg.enc.check)}catch{throw Error('wrong passphrase')}
       key=k;await load();
+    }else if(id==='adduser'){
+      await api('user',{email:$('um').value,role:$('ur').value});await load();toast('User saved');render();
     }else if(id==='encf'){
       const salt=b64(crypto.getRandomValues(new Uint8Array(16))),k=await derive($('pass').value,salt);
       await setCfg({enc:{salt,check:await seal('ok',k)}});key=k;toast('Encryption is on');render();
@@ -304,7 +323,7 @@ async function setCfg(patch){await api('config',{config:patch});Object.assign(cf
 async function load(){
   if(!token) return;
   const j=await api('load');
-  me=j.email;canWrite=j.role!=='viewer';isAdmin=j.role==='admin';
+  me=j.email;users=j.users||[];canWrite=j.role!=='viewer';isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

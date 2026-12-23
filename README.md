@@ -33,7 +33,7 @@ Run `setup` once in the editor it prints. To update later, `git pull` and run th
 
 ## Users
 
-Add rows in the Sheet's `Users` tab: email, role (`admin`, `editor`, `viewer`). Do not share the Sheet itself with members.
+Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). Do not share the Sheet itself with members.
 
 ## Security
 

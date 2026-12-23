@@ -23,7 +23,7 @@ function doPost(ev) {
     if (!email) return reply({ error: 'auth' });
     if (!role) return reply({ error: 'No access for ' + email });
     if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary() });
+      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(), users: role === 'admin' ? readUsers() : [] });
     }
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -31,6 +31,8 @@ function doPost(ev) {
       if (req.action === 'save' && role !== 'viewer') saveEntries(req.entries, email);
       else if (req.action === 'diary' && role !== 'viewer') saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
+      else if (req.action === 'user' && role === 'admin') saveUser(req, email);
+      else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
       else return reply({ error: 'Not allowed' });
       SpreadsheetApp.flush();
     } finally {
@@ -71,6 +73,51 @@ function roleOf(email) {
     .find((r) => String(r[0]).trim().toLowerCase() === email);
   const role = row && String(row[1]).trim().toLowerCase();
   return ['admin', 'editor', 'viewer'].indexOf(role) >= 0 ? role : null;
+}
+
+function readUsers() {
+  return sheet('Users').getDataRange().getValues().slice(1)
+    .map((r) => ({ email: String(r[0]).trim().toLowerCase(), role: String(r[1]).trim().toLowerCase() }))
+    .filter((u) => u.email);
+}
+
+function saveUser(req, email) {
+  const user = String(req.email || '').trim().toLowerCase();
+  const role = req.role;
+  if (!/^[^\s@=+]+@[^\s@]+\.[^\s@]+$/.test(user) || ['', 'admin', 'editor', 'viewer'].indexOf(role) < 0) throw new Error('Bad user');
+  if (user === email) throw new Error('You cannot change your own access');
+  const sh = sheet('Users');
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) if (String(data[i][0]).trim().toLowerCase() === user) sh.deleteRow(i + 1);
+  if (role) sh.appendRow([safe(user), role]);
+  audit(email, 'user', user + ' ' + (role || 'removed'));
+}
+
+function decrypt(req, email) {
+  const rewrite = (name, list, build) => {
+    const sh = sheet(name);
+    const byId = new Map(list.map((o) => [String(o.id), o]));
+    const body = sh.getDataRange().getValues().slice(1).map((r) => {
+      const o = byId.get(String(r[0]));
+      if (!o) throw new Error('Data changed, try again');
+      return build(o, r);
+    });
+    return () => body.length && sh.getRange(2, 1, body.length, body[0].length).setValues(body);
+  };
+  const entries = rewrite('Entries', req.entries, (o, r) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(o.d) || ['R', 'P'].indexOf(o.s) < 0 || !(Number(o.c) >= 0 && Number(o.b) >= 0)) throw new Error('Bad entry');
+    return COLS.map((c, i) => safe(i >= DATA ? r[i] : c === 'enc' || o[c] === undefined ? '' : o[c]));
+  });
+  const diary = rewrite('Diary', req.diary, (o, r) => {
+    if (typeof o.data !== 'string' || o.data[0] !== '{') throw new Error('Bad diary row');
+    return [r[0], o.data, r[2], r[3]].map(safe);
+  });
+  entries();
+  diary();
+  const sh = sheet('Config');
+  const i = sh.getDataRange().getValues().map((r) => r[0]).indexOf('enc');
+  if (i >= 0) sh.deleteRow(i + 1);
+  audit(email, 'config', 'encryption off');
 }
 
 function getConfig() {
