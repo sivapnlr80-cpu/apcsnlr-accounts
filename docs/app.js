@@ -254,7 +254,7 @@ document.addEventListener('click',async ev=>{
 });
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const id=ev.target.id;if(id==='party') return;
+  const id=ev.target.id;if(id==='party'||id==='nyf') return;
   const b=ev.target.querySelector('button.pri');b.disabled=true;
   try{
     if(id==='form') await submit();

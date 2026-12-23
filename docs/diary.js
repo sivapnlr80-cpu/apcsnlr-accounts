@@ -60,14 +60,16 @@ V.diary=function(){
   const inp=(k,l,t='number')=>`<label>${l}<input type="${t}" data-dc="${k}" value="${esc(c[k])}" ${dis}></label>`;
   return bar+`<div class="card"><h3>${y}: received from State</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
   <div class="card"><h3>Yearly collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}${inp('kit','Small diaries by society due (due:count)','text')}</div>
-  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small by rule + 1 poster + 1 bag; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>`;
+  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small by rule + 1 poster + 1 bag; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>${isAdmin&&DV.ny?`
+  <form class="card" id="nyf"><h3>Rule for ${y+1}</h3><div class="grid">${[['soc','Society due per year ₹','number'],['mem','Member due per year ₹','number'],['kit','Small diaries by society due (due:count)','text']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" value="${esc(DV.ny[k])}" required></label>`).join('')}</div>
+  <p class="row"><button class="pri">Create ${y+1} list</button><button type="button" data-dact="nycancel">Cancel</button></p></form>`:''}`;
 };
 
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button');if(!t) return;
   const {tab,dact,party,collect}=t.dataset;
   try{
-    if(tab){DV.tab=tab;DV.edit=null;render()}
+    if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(party){DV.edit={...diary[party]};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
@@ -75,6 +77,11 @@ document.addEventListener('click',async ev=>{
     }
     else if(dact==='new'){DV.edit={t:'society',div:DV.div,y:DV.year,due:dcfg(DV.year).soc};render()}
     else if(dact==='close'){DV.edit=null;render()}
+    else if(dact==='newyear'){
+      if(parties(DV.year+1).length) return toast(`${DV.year+1} already exists`);
+      const {soc,mem,kit}=dcfg(DV.year);DV.ny={soc,mem,kit};render();$('nyf').scrollIntoView();
+    }
+    else if(dact==='nycancel'){DV.ny=null;render()}
     else if(dact==='remove'){
       if(t.textContent!=='Sure?'){t.textContent='Sure?';return}
       await saveParties([{...DV.edit,x:1}]);DV.edit=null;render();
@@ -83,11 +90,7 @@ document.addEventListener('click',async ev=>{
       if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='Tap again to confirm';return}
       t.disabled=true;
       const y=DV.year,c=dcfg(y);
-      if(dact==='newyear'){
-        if(parties(y+1).length) return toast(`${y+1} already exists`);
-        await saveParties(rows_(y).filter(r=>r.t!=='other').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:r.t==='society'?num(r.due)||num(c.soc):num(r.due)&&num(c.mem),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
-        await setCfg({diary:{...cfg.diary,[y+1]:{...c,rs:0,rb:0,rp:0,rg:0,ps:0,pb:0}}});DV.year=y+1;
-      }else if(dact==='rates'){
+      if(dact==='rates'){
         await saveParties(parties(y).filter(r=>r.t!=='other'&&num(r.due)>0).map(r=>({...r,due:num(r.t==='society'?c.soc:c.mem)})));
       }else{
         const left={s:num(c.rs),bg:num(c.rb),po:num(c.rp),bag:num(c.rg)};
@@ -104,7 +107,22 @@ document.addEventListener('click',async ev=>{
     }
   }catch(e){fail(e)}
 });
+async function newYear(){
+  const y=DV.year,c=dcfg(y),n={soc:num(DV.ny.soc),mem:num(DV.ny.mem),kit:DV.ny.kit};
+  if(parties(y+1).length) return toast(`${y+1} already exists`);
+  const due=r=>r.t==='society'?(!num(r.due)||num(r.due)===num(c.soc)?n.soc:num(r.due)):num(r.due)&&n.mem;
+  await saveParties(rows_(y).filter(r=>r.t!=='other').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
+  await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,rs:0,rb:0,rp:0,rg:0,ps:0,pb:0}}});
+  DV.ny=null;DV.year=y+1;render();
+}
+document.addEventListener('input',ev=>{if(ev.target.form?.id==='nyf')DV.ny[ev.target.name]=ev.target.value});
 document.addEventListener('submit',async ev=>{
+  if(ev.target.id==='nyf'){
+    ev.preventDefault();
+    const b=ev.target.querySelector('button.pri');b.disabled=true;
+    try{await newYear()}catch(e){fail(e)}
+    b.disabled=false;return;
+  }
   if(ev.target.id!=='party') return;
   ev.preventDefault();
   const r={...DV.edit,id:DV.edit.id||newId(),x:0};
@@ -115,7 +133,7 @@ document.addEventListener('submit',async ev=>{
 document.addEventListener('change',async ev=>{
   const {dv,dc}=ev.target.dataset,v=ev.target.value;
   try{
-    if(dv){DV[dv]=dv==='year'?+v:v;render()}
+    if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
     else if(dc){await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});toast('Saved')}
   }catch(e){fail(e)}
 });
