@@ -41,6 +41,7 @@ const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" dat
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 let sheet=[];
+const LETTERHEAD=['THE ANDHRA PRADESH CO-OPERATIVE SERVICE ASSOCIATION, AMARAVATHI','DISTRICT UNIT: SPSR NELLORE','(REGD.NO.294/1970)','(Recognized by Govt. of A.P. in G.O. Ms. No. 523 GA (Ser.Wel-I) Dept. dt. 25.11.2005) (Read with G.O.Ms.No.372 GAD dated 08.07.1986)'];
 const V={
 home(){
   const b=balances('9999'),net=periodNet(fy(),'9999');
@@ -99,7 +100,7 @@ rp(){
   const lines=a=>a.flatMap(x=>[[x.n,x.name,x.total],...x.items.map(e=>['',`${dmy(e.d)}  ${e.p}`,amt(e),1])]);
   const L=lines(R),M=lines(P),foot=(t,o,l)=>[['','Total',t],['',l,o],['','Grand Total',t+o]];
   const title=`Receipts & Payments for the period from ${dmy(ui.from)} to ${dmy(ui.to)}`;
-  sheet=[['THE ANDHRA PRADESH CO-OPERATIVE SERVICE ASSOCIATION, AMARAVATHI'],['DISTRICT UNIT: SPSR NELLORE'],['(REGD.NO.294/1970)'],[title],[],['Sl. No.','Receipts','Amount Rs.','','Sl. No.','Payments','Amount Rs.'],
+  sheet=[[title],[],['Sl. No.','Receipts','Amount Rs.','','Sl. No.','Payments','Amount Rs.'],
     ...Array.from({length:Math.max(L.length,M.length)},(_,i)=>[...(L[i]||['','','']).slice(0,3),'',...(M[i]||['','','']).slice(0,3)])];
   const FL=foot(tr,op,'Opening Balance'),FP=foot(tp,cl,'Closing Balance');
   FL.forEach((f,i)=>sheet.push([...f,'',...FP[i]]));
@@ -231,7 +232,7 @@ document.addEventListener('click',async ev=>{
   else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
   else if(t.dataset.act==='xlsx'){
     if(!window.XLSX) return toast('Excel library not loaded');
-    const ws=XLSX.utils.aoa_to_sheet(sheet),wb=XLSX.utils.book_new();
+    const ws=XLSX.utils.aoa_to_sheet([...LETTERHEAD.map(l=>[l]),[],...sheet]),wb=XLSX.utils.book_new();
     ws['!cols']=view()==='rp'?[{wch:8},{wch:42},{wch:14},{wch:3},{wch:8},{wch:42},{wch:14}]:[{wch:28},{wch:42},{wch:24},{wch:14},{wch:14},{wch:14},{wch:14}];
     XLSX.utils.book_append_sheet(wb,ws,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30));
     download(`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`,new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})]));
