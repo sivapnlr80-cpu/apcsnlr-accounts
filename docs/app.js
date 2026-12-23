@@ -33,7 +33,7 @@ function balances(to){
 }
 const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e.h);if(ty==='income'||ty==='expense')r[e.h]=(r[e.h]||0)+((e.s==='R')===(ty==='income')?1:-1)*amt(e)}return r};
 
-function toast(t){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>m.style.display='none',3500)}
+function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
 const view=()=>VIEWS[location.hash.slice(1)]?location.hash.slice(1):'home';
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
@@ -172,7 +172,7 @@ async function save(entries){
   for(const [id,e] of Object.entries(entries)) rows[id]={...e,id};
 }
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const fail=e=>toast('Failed: '+(e?.message||'check network'));
+const fail=e=>toast('Failed: '+(e?.message||'check network'),true);
 
 async function submit(){
   keep();
@@ -266,9 +266,11 @@ document.addEventListener('change',async ev=>{
     else if(t.id==='lock'){await setCfg({lock:t.value});toast(t.value?'Locked':'Unlocked')}
     else if(t.id==='imp'&&t.files[0]){
       const j=JSON.parse(await t.files[0].text());
-      toast('Importing…');
+      toast('Importing: settings… keep this tab open',true);
       await setCfg({open:{...cfg.open,...j.config?.open},heads:{...cfg.heads,...j.config?.heads},diary:{...cfg.diary,...j.config?.diary}});
+      toast('Importing: diary list…',true);
       await saveParties(j.diary||[]);
+      toast('Importing: cash book entries…',true);
       await save(Object.fromEntries(j.entries.map(e=>[String(e.id),e])));
       toast(`Imported ${j.entries.length} entries`);render();
     }

@@ -130,12 +130,10 @@ function saveEntries(list, email) {
   });
   if (data.length > 1) {
     const body = data.slice(1).map((r) => r.map(safe));
+    if (data.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length - sh.getMaxRows());
     sh.getRange(2, 1, body.length, COLS.length).setValues(body);
   }
-  if (logs.length) {
-    const log = sheet('Audit');
-    log.getRange(log.getLastRow() + 1, 1, logs.length, 4).setValues(logs);
-  }
+  appendAudit(logs);
 }
 
 function readDiary() {
@@ -148,13 +146,25 @@ function saveDiary(list, email) {
   const index = {};
   data.forEach((r, i) => (index[r[0]] = i));
   const encrypted = !!getConfig().enc;
+  const logs = [];
   list.forEach((r) => {
     if (!/^[\w-]{1,40}$/.test(r.id) || typeof r.data !== 'string' || r.data.length > 5000 || (r.data[0] === '{') === encrypted) throw new Error('Bad diary row');
     const i = index[r.id] === undefined ? (index[r.id] = data.length) : index[r.id];
-    audit(email, 'diary', data[i] ? r.id + ' was ' + data[i][1] : r.id);
+    logs.push([new Date(), safe(email), 'diary', safe(data[i] ? r.id + ' was ' + data[i][1] : r.id)]);
     data[i] = [r.id, r.data, email, new Date()];
   });
+  if (data.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length - sh.getMaxRows());
   if (data.length > 1) sh.getRange(2, 1, data.length - 1, 4).setValues(data.slice(1).map((r) => r.map(safe)));
+  appendAudit(logs);
+}
+
+function appendAudit(logs) {
+  if (!logs.length) return;
+  const sh = sheet('Audit');
+  const last = sh.getLastRow();
+  const short = last + logs.length - sh.getMaxRows();
+  if (short > 0) sh.insertRowsAfter(sh.getMaxRows(), short);
+  sh.getRange(last + 1, 1, logs.length, 4).setValues(logs);
 }
 
 function audit(email, action, details) {
