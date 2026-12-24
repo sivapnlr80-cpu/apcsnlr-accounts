@@ -321,25 +321,40 @@ async function checkPass(pass){
 }
 const rand=n=>crypto.getRandomValues(new Uint8Array(n));
 const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.me===me?s:null};
+const assertBio=(id,extensions={})=>navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:unb64(id)}],userVerification:'required',extensions}});
 async function prfKey(id,salt){
-  const c=await navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:unb64(id)}],userVerification:'required',extensions:{prf:{eval:{first:unb64(salt)}}}}});
-  const out=c.getClientExtensionResults().prf?.results?.first;
-  if(!out) throw Error('this phone or browser does not support fingerprint unlock');
-  return crypto.subtle.importKey('raw',out,'AES-GCM',false,['encrypt','decrypt']);
+  const out=(await assertBio(id,{prf:{eval:{first:unb64(salt)}}})).getClientExtensionResults().prf?.results?.first;
+  return out?crypto.subtle.importKey('raw',out,'AES-GCM',false,['encrypt','decrypt']):null;
+}
+function keyStore(mode,op){
+  return new Promise((ok,no)=>{
+    const open=indexedDB.open('bio',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('k');
+    open.onerror=()=>no(open.error);
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('k',mode),r=op(tx.objectStore('k'));tx.oncomplete=()=>{db.close();ok(r.result)};tx.onerror=()=>{db.close();no(tx.error)}};
+  });
 }
 const bio={
   async setup(){
     const pass=$('pw').value,k=await checkPass(pass),salt=b64(rand(32));
     const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'APCSNLR Accounts'},user:{id:rand(16),name:me,displayName:me},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},extensions:{prf:{}}}});
-    const id=b64(c.rawId);
-    localStorage.setItem('bio',JSON.stringify({me,id,salt,data:await seal(pass,await prfKey(id,salt))}));
+    const id=b64(c.rawId),wrap=c.getClientExtensionResults().prf?.enabled?await prfKey(id,salt):null;
+    if(!wrap) await keyStore('readwrite',s=>s.put(k,'k'));
+    localStorage.setItem('bio',JSON.stringify(wrap?{me,id,salt,data:await seal(pass,wrap)}:{me,id}));
     key=k;await load();toast('Fingerprint unlock is on for this device');
   },
   async unlock(){
-    const s=bioSaved(),pass=await open_(await prfKey(s.id,s.salt),s.data);
-    key=await checkPass(pass);await load();
+    const s=bioSaved();
+    let k;
+    if(s.data) k=await checkPass(await open_(await prfKey(s.id,s.salt),s.data));
+    else{
+      await assertBio(s.id);
+      k=await keyStore('readonly',t=>t.get('k'));
+      try{await open_(k,cfg.enc.check)}catch{throw Error('enter the passphrase again')}
+    }
+    key=k;await load();
   },
-  async forget(){localStorage.removeItem('bio');await unlockForm()}
+  async forget(){localStorage.removeItem('bio');await keyStore('readwrite',s=>s.delete('k'));await unlockForm()}
 };
 async function unlockForm(){
   const can=await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable(),on=can&&bioSaved();
