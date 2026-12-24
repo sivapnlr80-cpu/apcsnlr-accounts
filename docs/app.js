@@ -220,6 +220,11 @@ async function download(name,data){
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button');if(!t) return;
   if(t.id==='out') return logout();
+  if(t.dataset.bio){
+    t.disabled=true;
+    try{await bio[t.dataset.bio]()}catch(err){fail(err)}
+    t.disabled=false;return;
+  }
   if(t.dataset.tab||t.dataset.dact||t.dataset.party||t.dataset.collect) return;
   if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
   else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e)};location.hash='add';render()}
@@ -255,13 +260,11 @@ document.addEventListener('click',async ev=>{
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();
   const id=ev.target.id;if(id==='party'||id==='nyf') return;
-  const b=ev.target.querySelector('button.pri');b.disabled=true;
+  const b=ev.target.querySelector('button.pri:not([type=button])');b.disabled=true;
   try{
     if(id==='form') await submit();
     else if(id==='unlock'){
-      const k=await derive($('pw').value,cfg.enc.salt);
-      try{await open_(k,cfg.enc.check)}catch{throw Error('wrong passphrase')}
-      key=k;await load();
+      key=await checkPass($('pw').value);await load();
     }else if(id==='adduser'){
       await api('user',{email:$('um').value,role:$('ur').value});await load();toast('User saved');render();
     }else if(id==='encf'){
@@ -311,6 +314,38 @@ async function open_(k,s){
   return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},k,data)));
 }
 
+async function checkPass(pass){
+  const k=await derive(pass,cfg.enc.salt);
+  try{await open_(k,cfg.enc.check)}catch{throw Error('wrong passphrase')}
+  return k;
+}
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.me===me?s:null};
+async function prfKey(id,salt){
+  const c=await navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:unb64(id)}],userVerification:'required',extensions:{prf:{eval:{first:unb64(salt)}}}}});
+  const out=c.getClientExtensionResults().prf?.results?.first;
+  if(!out) throw Error('this phone or browser does not support fingerprint unlock');
+  return crypto.subtle.importKey('raw',out,'AES-GCM',false,['encrypt','decrypt']);
+}
+const bio={
+  async setup(){
+    const pass=$('pw').value,k=await checkPass(pass),salt=b64(rand(32));
+    const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'APCSNLR Accounts'},user:{id:rand(16),name:me,displayName:me},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},extensions:{prf:{}}}});
+    const id=b64(c.rawId);
+    localStorage.setItem('bio',JSON.stringify({me,id,salt,data:await seal(pass,await prfKey(id,salt))}));
+    key=k;await load();toast('Fingerprint unlock is on for this device');
+  },
+  async unlock(){
+    const s=bioSaved(),pass=await open_(await prfKey(s.id,s.salt),s.data);
+    key=await checkPass(pass);await load();
+  },
+  async forget(){localStorage.removeItem('bio');await unlockForm()}
+};
+async function unlockForm(){
+  const can=await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable(),on=can&&bioSaved();
+  $('main').innerHTML=`<form class="card" id="unlock">${on?'<p><button type="button" class="pri" data-bio="unlock">Unlock with fingerprint / Face ID</button></p>':''}<label>Encryption passphrase<input type="password" id="pw" required></label><div class="row"><button class="pri">Unlock</button>${!can?'':on?'<button type="button" data-bio="forget">Remove fingerprint unlock</button>':'<button type="button" data-bio="setup">Unlock and use fingerprint / Face ID next time</button>'}</div></form>`;
+}
+
 let token=sessionStorage.getItem('t')||'',idle;
 async function api(action,body={}){
   const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action,token,...body})});
@@ -327,7 +362,7 @@ async function load(){
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
-    $('main').innerHTML='<form class="card" id="unlock"><label>Encryption passphrase<input type="password" id="pw" required></label><button class="pri">Unlock</button></form>';
+    await unlockForm();
     return;
   }
   const next={};

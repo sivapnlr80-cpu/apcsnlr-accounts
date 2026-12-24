@@ -39,7 +39,7 @@ Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). `vi
 
 - HTTPS, Google sign-in, server-side token and role checks on every request.
 - Audit tab records every change; period lock; 15 minute idle sign-out.
-- Optional AES-256-GCM encryption (PBKDF2, 600k iterations): particulars, heads and amounts are unreadable in the Sheet. Dates, ids, opening balances and custom head names stay readable. A lost passphrase cannot be recovered.
+- Optional AES-256-GCM encryption (PBKDF2, 600k iterations): particulars, heads and amounts are unreadable in the Sheet. Dates, ids, opening balances and custom head names stay readable. A lost passphrase cannot be recovered. On phones with fingerprint / Face ID, the unlock screen can remember it on that device, readable only after the biometric check.
 - Not a certified or audited banking system. Turn on 2-Step Verification for every user.
 
 After changing `Code.gs`: Deploy → Manage deployments → edit → New version.
