@@ -28,13 +28,35 @@ function exportPdf(rows,name){
     const cls=!r.length?'gap':h?'h':boldRow(r)?'b':'';
     return `<tr class="${cls}">${r.length?Array.from({length:n},(_,j)=>{const v=r[j]??'';return typeof v==='number'?`<td class="n">${v.toLocaleString('en-IN')}</td>`:`<td>${esc(v)}</td>`}).join(''):`<td colspan="${n}"></td>`}</tr>`;
   };
+  printHtml(`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table>`,name);
+}
+
+function printHtml(html,name,css=''){
   document.getElementById('print')?.remove();
   const d=document.createElement('div');d.id='print';
-  d.innerHTML=`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table><div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}</div>`;
+  d.innerHTML=(css?`<style>@media print{${css}}</style>`:'')+html+`<div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}</div>`;
   document.body.append(d);
   const title=document.title;document.title=name;
   addEventListener('afterprint',()=>{document.title=title},{once:true});
   print();
+}
+
+const line={style:'thin'};
+async function workbook(w,tab,landscape,file,fill){
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(tab,{pageSetup:{paperSize:9,orientation:landscape?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.4,bottom:.5,header:.2,footer:.2}},headerFooter:{oddFooter:'&CPage &P of &N'}});
+  ws.columns=w.map(width=>({width}));
+  const px=Math.round(w.reduce((a,x)=>a+x*7+5,0));
+  const image=(base64,height)=>ws.addImage(wb.addImage({base64,extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:ws.rowCount-1,nativeRowOff:0},ext:{width:px,height}});
+  ws.addRow([]).height=px*.19*.75+6;
+  image(letterhead(),Math.round(px*.19));
+  fill(ws);
+  ws.addRow([]).height=48;
+  const s=document.createElement('canvas'),x=s.getContext('2d');
+  s.width=px*3;s.height=60;x.scale(3,3);x.font='bold 13px Arial';
+  SIGNS.forEach((t,i)=>{x.textAlign=['left','center','right'][i];x.fillText(t,px*i/2,14)});
+  ws.addRow([]).height=20;
+  image(s.toDataURL(),20);
+  download(file,new Blob([await wb.xlsx.writeBuffer()]));
 }
 
 async function exportXlsx(rows,tab,file){
@@ -45,42 +67,86 @@ async function exportXlsx(rows,tab,file){
   let w=Array.from({length:n},(_,i)=>Math.min(45,Math.max(4,...body.map(r=>len(r[i])+2))));
   const sum=()=>w.reduce((a,b)=>a+b,0);
   if(sum()<90){const k=90/sum();w=w.map(x=>x*k)}
-  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(tab,{pageSetup:{paperSize:9,orientation:sum()>100?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.4,bottom:.5,header:.2,footer:.2}},headerFooter:{oddFooter:'&CPage &P of &N'}});
-  ws.columns=w.map(width=>({width}));
-
-  const center=(text,size,bold=true)=>{
-    const r=ws.addRow([text]);ws.mergeCells(r.number,1,r.number,n);
-    r.getCell(1).font={name:'Arial',size,bold};
-    r.getCell(1).alignment={horizontal:'center',vertical:'middle',wrapText:true};
-    r.height=Math.ceil(text.length*size/8/sum())*size*1.4+3;
-  };
-  const hw=Math.round(w.reduce((a,x)=>a+x*7+5,0));
-  ws.addRow([]).height=hw*.19*.75+6;
-  ws.addImage(wb.addImage({base64:letterhead(),extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:0,nativeRowOff:0},ext:{width:hw,height:Math.round(hw*.19)}});
-  center(head.join(' '),12);
-  ws.addRow([]);
-
-  const top=ws.rowCount+1,line={style:'thin'};
-  body.forEach((v,i)=>{
-    const r=ws.addRow(v);
-    if(!v.length) return;
-    const isHead=headRow(body,i);
-    const bold=isHead||boldRow(v);
-    for(let j=1;j<=n;j++){
-      const c=r.getCell(j),num=typeof c.value==='number';
-      c.font={name:'Arial',size:10,bold};
-      c.alignment={vertical:'middle',wrapText:true,horizontal:isHead?'center':num?'right':'left'};
-      if(num) c.numFmt=Number.isInteger(c.value)?'#,##0':'#,##0.00';
-      c.border={top:line,bottom:line,left:line,right:line};
-      if(isHead) c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE7EBF0'}};
-    }
+  await workbook(w,tab,sum()>100,file,ws=>{
+    const title=ws.addRow([head.join(' ')]);ws.mergeCells(title.number,1,title.number,n);
+    title.getCell(1).font={name:'Arial',size:12,bold:true};
+    title.getCell(1).alignment={horizontal:'center'};
+    ws.addRow([]);
+    const top=ws.rowCount+1;
+    body.forEach((v,i)=>{
+      const r=ws.addRow(v);
+      if(!v.length) return;
+      const isHead=headRow(body,i),bold=isHead||boldRow(v);
+      for(let j=1;j<=n;j++){
+        const c=r.getCell(j),num=typeof c.value==='number';
+        c.font={name:'Arial',size:10,bold};
+        c.alignment={vertical:'middle',wrapText:true,horizontal:isHead?'center':num?'right':'left'};
+        if(num) c.numFmt=Number.isInteger(c.value)?'#,##0':'#,##0.00';
+        c.border={top:line,bottom:line,left:line,right:line};
+        if(isHead) c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE7EBF0'}};
+      }
+    });
+    ws.pageSetup.printTitlesRow=`${top}:${top}`;
   });
-  ws.addRow([]).height=48;
-  const s=document.createElement('canvas'),sw=Math.round(w.reduce((a,x)=>a+x*7+5,0)),x=s.getContext('2d');
-  s.width=sw*3;s.height=60;x.scale(3,3);x.font='bold 13px Arial';
-  SIGNS.forEach((t,i)=>{x.textAlign=['left','center','right'][i];x.fillText(t,sw*i/2,14)});
-  ws.addImage(wb.addImage({base64:s.toDataURL(),extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:ws.rowCount,nativeRowOff:0},ext:{width:sw,height:20}});
-  ws.addRow([]).height=20;
-  ws.pageSetup.printTitlesRow=`${top}:${top}`;
-  download(file,new Blob([await wb.xlsx.writeBuffer()]));
+}
+
+function words(n){
+  const ones=' One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' '),tens='  Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ');
+  const two=x=>x<20?ones[x]:tens[x/10|0]+(x%10?'-'+ones[x%10]:'');
+  const say=x=>[[1e7,'Crore'],[1e5,'Lakh'],[1e3,'Thousand'],[100,'Hundred']].reduce((out,[u,name])=>{if(x>=u){out.push(say(x/u|0),name);x%=u}return out},[]).concat(two(x)).filter(Boolean).join(' ');
+  const p=Math.round(Math.abs(n)*100),r=p/100|0;
+  return `${n<0?'Minus ':''}${say(r)||'Zero'} Rupees${p%100?` and ${two(p%100)} Paise`:''} Only`;
+}
+
+const money=v=>v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const cell=(v,o={})=>({v,cs:1,rs:1,a:typeof v==='number'?'right':'center',...o});
+function dayGrid({date,list,t,op,cl}){
+  const both=v=>[v[0],v[1],v[0]+v[1],v[2],v[3],v[2]+v[3]];
+  const sums=(label,o)=>[cell(''),cell(label,{a:'right',...o}),cell(''),...both(t).map(v=>cell(v,o))];
+  const blank=()=>Array.from({length:9},()=>cell(''));
+  const last=(label,a,mid,b,o)=>[cell(''),cell(label,{a:'right',...o}),cell(''),cell(a,o),cell(''),cell(mid,{a:'right',...o}),cell(b,o),cell(''),cell('')];
+  return [
+    [cell(`Date : ${date}`,{cs:2,a:'left',b:1}),cell('Day Book',{cs:3,b:1}),cell('Cash Counter Name :',{cs:4,a:'right',b:1})],
+    [cell('Voucher No.',{rs:2,b:1}),cell('Particulars',{rs:2,b:1}),cell('Society Voucher No.',{rs:2,b:1}),cell('Receipts',{cs:3,b:1}),cell('Payments',{cs:3,b:1})],
+    ['Cash(₹)','Transfer(₹)','Total','Cash(₹)','Transfer(₹)','Total'].map(v=>cell(v,{b:1})),
+    blank(),
+    ...list.map(({no,p,v})=>[cell(no),cell(p,{a:'left'}),cell(''),...both(v.map(Number)).map((x,i)=>cell(v[i<3?0:2]===''?'':x,{a:'right'}))]),
+    sums('Total(₹)',{c:'a00000'}),
+    sums('Grand Total',{b:1}),
+    last('Opening Balance (₹)',op,'Day end closing cash',cl,{c:'2e7d32'}),
+    last('Grand Total',t[0]+op,'Grand Total',t[2]+cl,{b:1}),
+  ];
+}
+const closing=d=>`Day end closing cash : ${words(d.cl)}`,END='**END OF STATEMENT**';
+
+function exportDaybookPdf(days,name){
+  const td=c=>`<td colspan="${c.cs}" rowspan="${c.rs}" style="text-align:${c.a};font-weight:${c.b?700:400};color:#${c.c||'000'}">${typeof c.v==='number'?money(c.v):esc(c.v)}</td>`;
+  const widths=[8,22,10,10,10,10,10,10,10];
+  printHtml(days.map(d=>`<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${dayGrid(d).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</table><p><b>${closing(d).replace(' : ',' :</b> ')}</p>`).join('')+`<p class="end">${END}</p>`,name,'@page{size:A4 landscape}');
+}
+
+async function exportDaybookXlsx(days,file){
+  await workbook([11,34,14,14,14,14,14,14,14],'Day Book',true,file,ws=>{
+    const whole=(text,o)=>{const r=ws.addRow([text]);ws.mergeCells(r.number,1,r.number,9);r.getCell(1).font={name:'Arial',size:10,bold:!!o.b};r.getCell(1).alignment={horizontal:o.a}};
+    for(const d of days){
+      ws.addRow([]);
+      const start=ws.rowCount+1,used=new Set();
+      dayGrid(d).forEach((cells,i)=>{
+        const y=start+i;let x=1;
+        for(const c of cells){
+          while(used.has(`${y},${x}`)) x++;
+          for(let r=y;r<y+c.rs;r++)for(let k=x;k<x+c.cs;k++){used.add(`${r},${k}`);ws.getCell(r,k).border={top:line,bottom:line,left:line,right:line}}
+          const out=ws.getCell(y,x);
+          out.value=c.v;
+          out.font={name:'Arial',size:10,bold:!!c.b,color:{argb:'FF'+(c.c||'000000')}};
+          out.alignment={horizontal:c.a,vertical:'middle',wrapText:true};
+          if(typeof c.v==='number') out.numFmt='#,##0.00';
+          if(c.cs>1||c.rs>1) ws.mergeCells(y,x,y+c.rs-1,x+c.cs-1);
+          x+=c.cs;
+        }
+      });
+      whole(closing(d),{a:'left'});
+    }
+    whole(END,{a:'center',b:1});
+  });
 }

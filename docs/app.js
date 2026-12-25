@@ -41,7 +41,7 @@ const row=(c,cls)=>Object.assign(c,{cls});
 const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
-let sheet=[];
+let sheet=[],days=[];
 const V={
 home(){
   const b=balances('9999'),net=periodNet(fy(),'9999');
@@ -78,6 +78,11 @@ daybook(){
     return [dmy(e.d),vno[e.id],esc(e.p),esc(hname(e.h)),...v,canWrite&&e.d>cfg.lock?`<button data-edit="${esc(e.id)}" aria-label="Edit">✎</button> <button data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:'']});
   const op=cashAt(ui.from),cl=cashAt(ui.to,true);
   sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank','Payment Cash','Payment Bank'],...es.map(e=>[dmy(e.d),vno[e.id],e.p,hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
+  const dates=[...new Set(es.map(e=>e.d))];
+  days=(dates.length?dates:[ui.to]).map(d=>{
+    const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{no:vno[e.id],p:`${e.p} (${hname(e.h)})`,v}});
+    return{date:dmy(d),list,t,op:cashAt(d),cl:cashAt(d,true)};
+  });
   return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
 },
 ledger(){
@@ -252,9 +257,9 @@ document.addEventListener('click',async ev=>{
   else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
   else if(t.dataset.act==='xlsx'){
     if(!window.ExcelJS) return toast('Excel library not loaded');
-    exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`).catch(fail);
+    (view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`)).catch(fail);
   }
-  else if(t.dataset.act==='pdf') exportPdf(sheet,`APCSNLR_${view()}_${ui.from}_${ui.to}`);
+  else if(t.dataset.act==='pdf') (view()==='daybook'?exportDaybookPdf:exportPdf)(view()==='daybook'?days:sheet,`APCSNLR_${view()}_${ui.from}_${ui.to}`);
   else if(t.dataset.act==='backup') download(`APCSNLR_backup_${today}.json`,JSON.stringify({config:{...cfg,enc:undefined},entries:all(),diary:Object.values(diary)}));
 });
 document.addEventListener('submit',async ev=>{
