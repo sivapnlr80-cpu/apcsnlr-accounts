@@ -4,7 +4,12 @@ VIEWS.diary='Diary';
 const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',...(cfg.diary||{})[y]});
 const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y);
 const collected=()=>{const m={};for(const e of all())if(e.m&&e.s==='R')m[e.m]=(m[e.m]||0)+amt(e);return m};
-const rows_=y=>{const got=collected();return parties(y).map(r=>{const rec=num(r.rc)+(got[r.id]||0),tot=num(r.arr)+num(r.due);return{...r,tot,rec,bal:tot-rec}})};
+// Old balance = arrears not yet covered by "Old" receipts; "received before app" goes against arrears first.
+const rows_=y=>{
+  const got=collected(),old={};
+  for(const e of all()) if(e.m&&e.s==='R'&&e.h==='diary_old') old[e.m]=(old[e.m]||0)+amt(e);
+  return parties(y).map(r=>{const rec=num(r.rc)+(got[r.id]||0),tot=num(r.arr)+num(r.due),bal=tot-rec,obal=Math.max(0,num(r.arr)-(old[r.id]||0)-num(r.rc));return{...r,tot,rec,bal,obal,nbal:bal-obal}});
+};
 const sum=(a,k)=>a.reduce((s,r)=>s+num(r[k]),0);
 const COLS_=['arr','due','tot','rec','bal','s','bg','po','bag'];
 const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big','Poster','Bag'];
@@ -15,14 +20,24 @@ async function saveParties(list){
   for(let i=0;i<out.length;i+=200) await api('diary',{rows:out.slice(i,i+200)});
   for(const r of list) diary[r.id]=r;
 }
-const smallFor=(due,kit)=>{for(const [a,q] of kit.split(',').map(x=>x.split(':').map(Number)).sort((a,b)=>b[0]-a[0]))if(due>=a)return q||0;return 0};
+// Slabs are stored as "due:small:big, ..."; a society gets the highest slab its due reaches.
+const slabs=kit=>String(kit||'').split(',').filter(x=>x.trim()).map(x=>{const [due,s,bg]=x.split(':').map(num);return [due,s||0,bg||0]});
+const slabText=list=>list.map(x=>x.join(':')).join(', ');
+const kitFor=(due,kit)=>{const hit=slabs(kit).sort((a,b)=>b[0]-a[0]).find(x=>due>=x[0]);return hit?{s:hit[1],bg:hit[2]}:{s:0,bg:0}};
+const slabEditor=(kit,scope,dis='')=>`<h3>Diaries for each society, by its due</h3>${table(['Society due ₹ (this or more)','Small','Big',''],slabs(kit).map((row,i)=>[...row.map((v,j)=>`<input type="number" min="0" data-slab="${i}" data-col="${j}" data-scope="${scope}" value="${v}" aria-label="${['Due','Small','Big'][j]}" ${dis}>`),dis?'':`<button type="button" data-dact="slabdel" data-scope="${scope}" data-i="${i}" aria-label="Remove">✕</button>`]))}${dis?'':`<p><button type="button" data-dact="slabadd" data-scope="${scope}">+ Add due amount</button></p>`}`;
+async function setKit(scope,list){
+  const kit=slabText(list);
+  if(scope==='ny') DV.ny.kit=kit;
+  else{await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),kit}}});toast('Saved')}
+}
+const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
 V.diary=function(){
   if(!canWrite) DV.tab='abstract';
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
   const years=[...new Set([y,+today.slice(0,4),...Object.values(diary).map(r=>r.y)])].sort();
   const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
-  ${canWrite?`<div class="seg">${[['abstract','Abstract'],['list','Societies & Members'],['setup','Stock & Rates']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
+  ${canWrite?`<div class="seg">${[['abstract','Abstract'],['list','Societies & Members'],['offices','Offices & Employees'],['setup','Stock & Rates']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
   const stock=[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)]);
 
   if(DV.tab==='abstract'){
@@ -41,14 +56,28 @@ V.diary=function(){
     <div class="row"><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div><div class="card">${table(['Division','Office / Sub-division',...HEAD_],lines.map(l=>row([esc(l[0]),esc(l[1]),...l.slice(2,11).map(fmt)],l[11]?'t':'')),[2,3,4,5,6,7,8,9,10])}</div>`;
   }
 
-  if(DV.tab==='list'){
+  if(DV.edit){
     const e=DV.edit;
-    if(e){
-      const f=(k,l,t='number')=>`<label>${l}<input id="f_${k}" type="${t}" value="${esc(e[k]??'')}" ${k==='n'||k==='div'||k==='sub'?'required':''}></label>`;
-      return bar+`<form class="card" id="party" style="max-width:560px;margin:auto"><h3>${e.id?'Edit':'New society / member'}</h3><label>Type<select id="f_t">${['society','member','other'].map(t=>`<option ${e.t===t?'selected':''}>${t}</option>`).join('')}</select></label>
-      ${f('n','Name','text')}${f('div','Division','text')}${f('sub','Office / Sub-division','text')}<div class="grid">${f('arr','Arrears ₹')}${f('due','This year due ₹')}${f('s','Small')}${f('bg','Big')}${f('po','Poster')}${f('bag','Bag')}${f('rc','Received before app ₹')}</div><br>
-      <div class="row"><button class="pri">Save</button><button type="button" data-dact="close">Cancel</button>${e.id?'<button type="button" data-dact="remove">Delete</button>':''}</div></form>`;
-    }
+    const f=(k,l,t='number')=>`<label>${l}<input id="f_${k}" type="${t}" ${k==='div'||k==='sub'?`list="l_${k}"`:''} value="${esc(e[k]??'')}" ${k==='n'||k==='div'||k==='sub'?'required':''}></label>`;
+    return bar+`<form class="card" id="party" style="max-width:560px;margin:auto"><h3>${e.id?'Edit':'New society / member'}</h3><label>Type<select id="f_t">${['society','member','other'].map(t=>`<option ${e.t===t?'selected':''}>${t}</option>`).join('')}</select></label>
+    ${f('n','Name','text')}${f('div','Division','text')}${f('sub','Office / Sub-division','text')}${['div','sub'].map(k=>`<datalist id="l_${k}">${[...new Set(R.map(r=>r[k]))].sort().map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`).join('')}<div class="grid">${f('arr','Arrears ₹')}${f('due','This year due ₹')}${f('s','Small')}${f('bg','Big')}${f('po','Poster')}${f('bag','Bag')}${f('rc','Received before app ₹')}</div><br>
+    <div class="row"><button class="pri">Save</button><button type="button" data-dact="close">Cancel</button>${e.id?'<button type="button" data-dact="remove">Delete</button>':''}</div></form>`;
+  }
+
+  if(DV.tab==='offices'){
+    const key=r=>r.div+'|'+r.sub,label=k=>k.split('|').reverse().join(' · ');
+    const staff=R.filter(r=>r.t==='member'),offs=[...new Set(staff.map(key))].sort();
+    if(!offs.includes(DV.office)) DV.office=offs[0]||'';
+    const L=staff.filter(r=>key(r)===DV.office).sort((a,b)=>a.n.localeCompare(b.n)),m=L.find(r=>r.id===DV.move);
+    const opts=(list,sel)=>list.map(k=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(label(k))}</option>`).join('');
+    const move=m&&isAdmin?`<div class="card"><h3>Transfer ${esc(m.n)}</h3><p>Moves with them: Old balance <b>₹${fmt(m.obal)}</b>, New balance <b>₹${fmt(m.nbal)}</b></p><div class="row"><label>To office<select id="moveto">${opts(offs.filter(k=>k!==DV.office),'')}</select></label><button class="pri" data-dact="domove">Transfer</button><button data-dact="nomove">Cancel</button></div><p class="mu">For a new office, use ✎ and type its name.</p></div>`:'';
+    const F=['obal','nbal','bal','rec','s','bg','po','bag'];
+    sheet=[[`Diary ${y} Employees: ${label(DV.office)}`],['Sl.','Name','Old balance','New balance','Total balance','Received','Small','Big','Poster','Bag'],...L.map((r,i)=>[i+1,r.n,...F.map(f=>num(r[f]))]),['','TOTAL',...F.map(f=>sum(L,f))]];
+    return bar+`<div class="row"><label>Office<select data-dv="office">${opts(offs,DV.office)}</select></label>${isAdmin?'<button data-dact="addstaff">+ Add employee</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>${move}
+    <p>Employees <b>${L.length}</b> · Old balance <b>₹${fmt(sum(L,'obal'))}</b> · New balance <b>₹${fmt(sum(L,'nbal'))}</b></p><div class="card">${table(['Name','Old balance','New balance','Total balance',''],L.map(r=>[esc(r.n),fmt(r.obal),fmt(r.nbal),fmt(r.bal),isAdmin?`<button data-move="${esc(r.id)}">Transfer</button> <button data-party="${esc(r.id)}" aria-label="Edit">✎</button>`:'']),[1,2,3])}</div>`;
+  }
+
+  if(DV.tab==='list'){
     const divs=[...new Set(R.map(r=>r.div))].sort();
     const L=R.filter(r=>(!DV.div||r.div===DV.div)&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
     sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Division','Office / Sub-division',...HEAD_,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','',...COLS_.map(f=>sum(L,f))]];
@@ -59,29 +88,43 @@ V.diary=function(){
 
   const inp=(k,l,t='number')=>`<label>${l}<input type="${t}" data-dc="${k}" value="${esc(c[k])}" ${dis}></label>`;
   return bar+`<div class="card"><h3>${y}: received from State</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
-  <div class="card"><h3>Yearly collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}${inp('kit','Small diaries by society due (due:count)','text')}</div>
-  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small by rule + 1 poster + 1 bag; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>${isAdmin&&DV.ny?`
-  <form class="card" id="nyf"><h3>Rule for ${y+1}</h3><div class="grid">${[['soc','Society due per year ₹','number'],['mem','Member due per year ₹','number'],['kit','Small diaries by society due (due:count)','text']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" value="${esc(DV.ny[k])}" required></label>`).join('')}</div>
+  <div class="card"><h3>Yearly collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}</div>${slabEditor(c.kit,'c',dis)}
+  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small and big by the table above + 1 poster + 1 bag; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>${isAdmin&&DV.ny?`
+  <form class="card" id="nyf"><h3>Rule for ${y+1}</h3><div class="grid">${[['soc','Society due per year ₹','number'],['mem','Member due per year ₹','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" value="${esc(DV.ny[k])}" required></label>`).join('')}</div>${slabEditor(DV.ny.kit,'ny')}
   <p class="row"><button class="pri">Create ${y+1} list</button><button type="button" data-dact="nycancel">Cancel</button></p></form>`:''}`;
 };
 
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button');if(!t) return;
-  const {tab,dact,party,collect}=t.dataset;
+  const {tab,dact,party,collect,move}=t.dataset;
   try{
     if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
+    else if(move){DV.move=move;render()}
     else if(party){DV.edit={...diary[party]};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
       ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';
     }
     else if(dact==='new'){DV.edit={t:'society',div:DV.div,y:DV.year,due:dcfg(DV.year).soc};render()}
+    else if(dact==='addstaff'){const [div='',sub='']=DV.office.split('|');DV.edit={t:'member',div,sub,y:DV.year,due:dcfg(DV.year).mem};render()}
+    else if(dact==='nomove'){DV.move='';render()}
+    else if(dact==='domove'){
+      const to=$('moveto').value;
+      if(!to) return toast('Choose an office');
+      const [div,sub]=to.split('|');
+      await saveParties([{...diary[DV.move],div,sub}]);DV.move='';toast('Transferred');render();
+    }
     else if(dact==='close'){DV.edit=null;render()}
     else if(dact==='newyear'){
       if(parties(DV.year+1).length) return toast(`${DV.year+1} already exists`);
       const {soc,mem,kit}=dcfg(DV.year);DV.ny={soc,mem,kit};render();$('nyf').scrollIntoView();
     }
     else if(dact==='nycancel'){DV.ny=null;render()}
+    else if(dact==='slabadd'||dact==='slabdel'){
+      const {scope,i}=t.dataset,list=kitOf(scope);
+      if(dact==='slabadd') list.push([0,0,0]); else list.splice(+i,1);
+      await setKit(scope,list);render();
+    }
     else if(dact==='remove'){
       if(t.textContent!=='Sure?'){t.textContent='Sure?';return}
       await saveParties([{...DV.edit,x:1}]);DV.edit=null;render();
@@ -97,7 +140,7 @@ document.addEventListener('click',async ev=>{
         for(const r of parties(y))for(const k in left)left[k]-=num(r[k]);
         const out=[];
         for(const r of parties(y).filter(r=>r.t!=='other'&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag)))){
-          const want=r.t==='society'?{s:smallFor(num(r.due),String(c.kit)),po:1,bag:1}:{bg:1,po:1,bag:1};
+          const want=r.t==='society'?{...kitFor(num(r.due),c.kit),po:1,bag:1}:{bg:1,po:1,bag:1};
           for(const k in want){want[k]=Math.max(0,Math.min(want[k],left[k]));left[k]-=want[k]}
           out.push({...r,...want});
         }
@@ -131,9 +174,10 @@ document.addEventListener('submit',async ev=>{
   try{await saveParties([r]);DV.edit=null;toast('Saved');render()}catch(e){fail(e)}
 });
 document.addEventListener('change',async ev=>{
-  const {dv,dc}=ev.target.dataset,v=ev.target.value;
+  const {dv,dc,slab,col,scope}=ev.target.dataset,v=ev.target.value;
   try{
-    if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
+    if(slab){const list=kitOf(scope);list[+slab][+col]=num(v);await setKit(scope,list)}
+    else if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
     else if(dc){await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});toast('Saved')}
   }catch(e){fail(e)}
 });
