@@ -39,7 +39,8 @@ Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). `vi
 
 - HTTPS, Google sign-in, server-side token and role checks on every request.
 - Audit tab records every change; period lock; 15 minute idle sign-out.
-- Optional AES-256-GCM encryption (PBKDF2, 600k iterations): particulars, heads and amounts are unreadable in the Sheet. Dates, ids, opening balances and custom head names stay readable. A lost passphrase cannot be recovered. On phones with fingerprint / Face ID, the unlock screen can remember it on that device, asked for after the biometric check. Where the browser cannot bind it to the biometric (no WebAuthn PRF), a non-exportable key is kept on the device and the check is enforced by the app only.
+- Optional AES-256-GCM encryption (PBKDF2, 600k iterations): particulars, heads and amounts are unreadable in the Sheet. Dates, ids, opening balances and custom head names stay readable. A lost passphrase cannot be recovered.
+- Fingerprint / Face ID login (optional, per device): after a Google sign-in the app can register the device for 30 days, with no Google sign-in or passphrase in that time. The check is enforced on the device, so keep the screen lock on. Lost phone: remove the user, or delete the row in the Sheet's `Devices` tab.
 - Not a certified or audited banking system. Turn on 2-Step Verification for every user.
 
 After changing `Code.gs`: Deploy → Manage deployments → edit → New version.

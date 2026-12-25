@@ -18,17 +18,21 @@ function setup() {
 function doPost(ev) {
   try {
     const req = JSON.parse(ev.postData.contents);
-    const email = verify(req.token);
+    const email = req.device ? deviceEmail(req.device) : verify(req.token);
     const role = email && roleOf(email);
     if (!email) return reply({ error: 'auth' });
     if (!role) return reply({ error: 'No access for ' + email });
     if (req.action === 'load') {
       return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer'), users: role === 'admin' ? readUsers() : [] });
     }
+    if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
+    let device;
     try {
-      if (req.action === 'save' && role !== 'viewer') saveEntries(req.entries, email);
+      if (req.action === 'enroll') device = enroll(email);
+      else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
+      else if (req.action === 'save' && role !== 'viewer') saveEntries(req.entries, email);
       else if (req.action === 'diary' && role !== 'viewer') saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
@@ -38,7 +42,7 @@ function doPost(ev) {
     } finally {
       lock.releaseLock();
     }
-    return reply({ ok: true });
+    return reply({ ok: true, device: device });
   } catch (e) {
     return reply({ error: e.message });
   }
@@ -48,10 +52,38 @@ function reply(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
+const DEVICE_DAYS = 30;
+const sha = (s) => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s));
+
+function devices() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Devices') || ss.insertSheet('Devices').appendRow(['hash', 'email', 'expires']);
+}
+
+function deviceEmail(device) {
+  const hash = sha(String(device));
+  const row = devices().getDataRange().getValues().slice(1).find((r) => r[0] === hash && Number(r[2]) > Date.now());
+  return row ? String(row[1]) : null;
+}
+
+function enroll(email) {
+  const device = Utilities.getUuid() + Utilities.getUuid();
+  dropDevices((r) => !(Number(r[2]) > Date.now()));
+  devices().appendRow([safe(sha(device)), safe(email), Date.now() + DEVICE_DAYS * 864e5]);
+  audit(email, 'device', 'fingerprint login on');
+  return device;
+}
+
+function dropDevices(match) {
+  const sh = devices();
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) if (match(data[i])) sh.deleteRow(i + 1);
+}
+
 function verify(token) {
   if (!token) return null;
   const cache = CacheService.getScriptCache();
-  const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  const hash = sha(token);
   const hit = cache.get(hash);
   if (hit) return hit;
   const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
@@ -90,6 +122,7 @@ function saveUser(req, email) {
   const data = sh.getDataRange().getValues();
   for (let i = data.length - 1; i > 0; i--) if (String(data[i][0]).trim().toLowerCase() === user) sh.deleteRow(i + 1);
   if (role) sh.appendRow([safe(user), role]);
+  else dropDevices((r) => r[1] === user);
   audit(email, 'user', user + ' ' + (role || 'removed'));
 }
 

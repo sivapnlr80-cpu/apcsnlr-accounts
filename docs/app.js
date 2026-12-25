@@ -264,7 +264,7 @@ document.addEventListener('submit',async ev=>{
   try{
     if(id==='form') await submit();
     else if(id==='unlock'){
-      key=await checkPass($('pw').value);await load();
+      key=await checkPass($('pw').value);lastPass=$('pw').value;await load();
     }else if(id==='adduser'){
       await api('user',{email:$('um').value,role:$('ur').value});await load();toast('User saved');render();
     }else if(id==='encf'){
@@ -320,7 +320,6 @@ async function checkPass(pass){
   return k;
 }
 const rand=n=>crypto.getRandomValues(new Uint8Array(n));
-const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.me===me?s:null};
 const assertBio=(id,extensions={})=>navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:unb64(id)}],userVerification:'required',extensions}});
 async function prfKey(id,salt){
   const out=(await assertBio(id,{prf:{eval:{first:unb64(salt)}}})).getClientExtensionResults().prf?.results?.first;
@@ -334,51 +333,65 @@ function keyStore(mode,op){
     open.onsuccess=()=>{const db=open.result,tx=db.transaction('k',mode),r=op(tx.objectStore('k'));tx.oncomplete=()=>{db.close();ok(r.result)};tx.onerror=()=>{db.close();no(tx.error)}};
   });
 }
+let device='',secret=null,lastPass='';
+const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.v===2?s:null};
+const canBio=async()=>!!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable();
+async function offerBio(){
+  if($('ask')||device||bioSaved()||sessionStorage.getItem('bioNo')||!await canBio()||$('ask')) return;
+  $('main').insertAdjacentHTML('beforebegin','<div class="card" id="ask"><p>Enable fingerprint / Face ID login on this device?</p><div class="row"><button class="pri" data-bio="enable">Yes</button><button data-bio="later">No</button></div></div>');
+}
 const bio={
-  async setup(){
-    const pass=$('pw').value,k=await checkPass(pass),salt=b64(rand(32));
+  async enable(){
+    const salt=b64(rand(32));
     const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'APCSNLR Accounts'},user:{id:rand(16),name:me,displayName:me},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},extensions:{prf:{}}}});
-    const id=b64(c.rawId),wrap=c.getClientExtensionResults().prf?.enabled?await prfKey(id,salt):null;
-    if(!wrap) await keyStore('readwrite',s=>s.put(k,'k'));
-    localStorage.setItem('bio',JSON.stringify(wrap?{me,id,salt,data:await seal(pass,wrap)}:{me,id}));
-    key=k;await load();toast('Fingerprint unlock is on for this device');
+    const id=b64(c.rawId),wrap=c.getClientExtensionResults().prf?.enabled&&(!key||lastPass)?await prfKey(id,salt):null;
+    if(!wrap) await assertBio(id);
+    const d=(await api('enroll')).device;
+    if(!wrap) await keyStore('readwrite',s=>s.put({device:d,key},'k'));
+    localStorage.setItem('bio',JSON.stringify(wrap?{v:2,id,salt,data:await seal({device:d,pass:lastPass},wrap)}:{v:2,id}));
+    $('ask').remove();toast('Fingerprint login is on for this device');
   },
-  async unlock(){
+  later(){sessionStorage.setItem('bioNo','1');$('ask').remove()},
+  async login(){
     const s=bioSaved();
-    let k;
-    if(s.data) k=await checkPass(await open_(await prfKey(s.id,s.salt),s.data));
-    else{
-      await assertBio(s.id);
-      k=await keyStore('readonly',t=>t.get('k'));
-      try{await open_(k,cfg.enc.check)}catch{throw Error('enter the passphrase again')}
-    }
-    key=k;await load();
+    if(s.data) secret=await open_(await prfKey(s.id,s.salt),s.data);
+    else{await assertBio(s.id);secret=await keyStore('readonly',t=>t.get('k'))}
+    device=secret.device;bump();await load();
   },
-  async forget(){localStorage.removeItem('bio');await keyStore('readwrite',s=>s.delete('k'));await unlockForm()}
+  async forget(){
+    const s=bioSaved();
+    if(!s.data) await assertBio(s.id);
+    const d=(s.data?await open_(await prfKey(s.id,s.salt),s.data):await keyStore('readonly',t=>t.get('k'))).device;
+    device=d;
+    try{await api('unenroll')}finally{device=''}
+    localStorage.removeItem('bio');await keyStore('readwrite',t=>t.delete('k'));location.reload();
+  }
 };
-async function unlockForm(){
-  const can=await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable(),on=can&&bioSaved();
-  $('main').innerHTML=`<form class="card" id="unlock">${on?'<p><button type="button" class="pri" data-bio="unlock">Unlock with fingerprint / Face ID</button></p>':''}<label>Encryption passphrase<input type="password" id="pw" required></label><div class="row"><button class="pri">Unlock</button>${!can?'':on?'<button type="button" data-bio="forget">Remove fingerprint unlock</button>':'<button type="button" data-bio="setup">Unlock and use fingerprint / Face ID next time</button>'}</div></form>`;
+function unlockForm(){
+  $('main').innerHTML='<form class="card" id="unlock"><label>Encryption passphrase<input type="password" id="pw" required></label><button class="pri">Unlock</button></form>';
 }
 
 let token=sessionStorage.getItem('t')||'',idle;
 async function api(action,body={}){
-  const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action,token,...body})});
+  const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action,...(device?{device}:{token}),...body})});
   const j=await res.json();
-  if(j.error==='auth'){logout();throw Error('sign in again')}
+  if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout();throw Error('sign in again')}
   if(j.error) throw Error(j.error);
   return j;
 }
 async function setCfg(patch){await api('config',{config:patch});Object.assign(cfg,patch)}
 async function load(){
-  if(!token) return;
+  if(!token&&!device) return;
   const j=await api('load');
   me=j.email;users=j.users||[];canWrite=j.role!=='viewer';isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
-    await unlockForm();
-    return;
+    if(secret){
+      const k=secret.key||await derive(secret.pass,cfg.enc.salt);
+      try{await open_(k,cfg.enc.check);key=k}catch{}
+    }
+    if(!key){unlockForm();return}
   }
   const next={};
   for(const e of j.entries){
@@ -387,20 +400,20 @@ async function load(){
   }
   const dn={};
   for(const r of j.diary){const o=r.data[0]==='{'?JSON.parse(r.data):await open_(key,r.data);dn[r.id]=o}
-  diary=dn;rows=next;ready=true;refresh();
+  diary=dn;rows=next;ready=true;refresh();offerBio();
 }
 function logout(){
   token='';key=null;rows={};ready=false;sessionStorage.removeItem('t');
   google.accounts.id.disableAutoSelect();
   location.reload();
 }
-function bump(){clearTimeout(idle);if(token)idle=setTimeout(logout,15*60e3)}
+function bump(){clearTimeout(idle);if(token||device)idle=setTimeout(logout,15*60e3)}
 const boot=()=>load().catch(e=>{$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
 window.addEventListener('load',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';boot()}});
   if(token){bump();boot()}
-  else{$('main').innerHTML='<div class="card"><p>Sign in with your approved Google account.</p><div id="gbtn"></div></div>';google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
+  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your approved Google account.</p><div id="gbtn"></div></div>`;google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});
