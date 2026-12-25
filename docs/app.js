@@ -14,7 +14,7 @@ const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-0
 const amt=e=>num(e.c)+num(e.b);
 
 let canWrite=false,isAdmin=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[];
-let ui={from:fy(),to:today,head:'diary',detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
+let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
 const hname=k=>(heads()[k]||[k])[0];
@@ -42,6 +42,15 @@ const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" dat
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 let sheet=[],days=[];
+function ledgerData(h){
+  const cash=h==='cash',debit=cash||['bank','asset','expense'].includes(htype(h));
+  const prev=new Date(ui.from);prev.setDate(prev.getDate()-1);
+  let bal=cash?cashAt(ui.from):['bank','asset','liability'].includes(htype(h))?balances(iso(prev))[h]||0:0;
+  const data=[['','Opening balance','','',bal]];
+  for(const e of between(ui.from,ui.to).filter(e=>cash?num(e.c):e.h===h)){const v=cash?num(e.c):amt(e);bal+=cash?(e.s==='R'?v:-v):((e.s==='P')===debit?1:-1)*v;data.push([dmy(e.d),e.p,e.s==='R'?v:'',e.s==='P'?v:'',bal])}
+  return data;
+}
+const ledgerSheet=(h,data=ledgerData(h))=>[['Ledger',h==='cash'?'Cash Book':hname(h)],['Date','Particulars','Receipt','Payment','Balance'],...data];
 const V={
 home(){
   const b=balances('9999'),net=periodNet(fy(),'9999');
@@ -86,13 +95,11 @@ daybook(){
   return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
 },
 ledger(){
-  const h=ui.head,cash=h==='cash',debit=cash||['bank','asset','expense'].includes(htype(h));
-  const prev=new Date(ui.from);prev.setDate(prev.getDate()-1);
-  let bal=cash?cashAt(ui.from):['bank','asset','liability'].includes(htype(h))?balances(iso(prev))[h]||0:0;
-  const data=[['','Opening balance','','',bal]];
-  for(const e of between(ui.from,ui.to).filter(e=>cash?num(e.c):e.h===h)){const v=cash?num(e.c):amt(e);bal+=cash?(e.s==='R'?v:-v):((e.s==='P')===debit?1:-1)*v;data.push([dmy(e.d),e.p,e.s==='R'?v:'',e.s==='P'?v:'',bal])}
-  sheet=[['Ledger',cash?'Cash Book':hname(h)],['Date','Particulars','Receipt','Payment','Balance'],...data];
-  return `<div class="row"><label>Head<select data-ui="head"><option value="cash" ${cash?'selected':''}>Cash Book</option>${headOpts(h,Object.keys(TYPES))}</select></label></div>`+range()+`<div class="card">${table(['Date','Particulars','Receipt','Payment','Balance'],data.map(r=>[r[0],esc(r[1]),r[2]===''?'':fmt(r[2]),r[3]===''?'':fmt(r[3]),fmt(r[4])]),[2,3,4])}</div>`;
+  const h=ui.head,data=ledgerData(h);
+  sheet=ledgerSheet(h,data);
+  const active=new Set(between(ui.from,ui.to).map(e=>e.h)),list=['cash',...Object.keys(heads()).filter(k=>active.has(k)||num(cfg.open[k]))];
+  const picks=`<details class="card pick" ${ui.pickOpen?'open':''}><summary>Bulk download (${list.filter(k=>ui.pick.has(k)).length} selected)</summary><label><input type="checkbox" data-pick="*" ${list.every(k=>ui.pick.has(k))?'checked':''}> <b>Select all</b></label><div class="grid">${list.map(k=>`<label><input type="checkbox" data-pick="${esc(k)}" ${ui.pick.has(k)?'checked':''}> ${esc(k==='cash'?'Cash Book':hname(k))}</label>`).join('')}</div><div class="row"><button data-act="bulkxlsx">Download selected (Excel)</button><button data-act="bulkpdf">Download selected (PDF)</button></div></details>`;
+  return `<div class="row"><label>Head<select data-ui="head"><option value="cash" ${h==='cash'?'selected':''}>Cash Book</option>${headOpts(h,Object.keys(TYPES))}</select></label></div>`+range()+picks+`<div class="card">${table(['Date','Particulars','Receipt','Payment','Balance'],data.map(r=>[r[0],esc(r[1]),r[2]===''?'':fmt(r[2]),r[3]===''?'':fmt(r[3]),fmt(r[4])]),[2,3,4])}</div>`;
 },
 rp(){
   const es=between(ui.from,ui.to);
@@ -223,6 +230,7 @@ async function download(name,data){
 }
 
 document.addEventListener('click',async ev=>{
+  if(ev.target.closest('.pick summary')) ui.pickOpen=!ui.pickOpen;
   const t=ev.target.closest('button');if(!t) return;
   if(t.id==='out') return logout();
   if(t.dataset.bio){
@@ -255,6 +263,13 @@ document.addEventListener('click',async ev=>{
     }catch(err){fail(err)}
   }
   else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
+  else if(t.dataset.act==='bulkxlsx'||t.dataset.act==='bulkpdf'){
+    const sheets=['cash',...Object.keys(heads())].filter(k=>ui.pick.has(k)).map(k=>ledgerSheet(k)),name=`APCSNLR_ledgers_${ui.from}_${ui.to}`;
+    if(!sheets.length) return toast('Select at least one head');
+    if(t.dataset.act==='bulkpdf') exportLedgersPdf(sheets,name);
+    else if(!window.ExcelJS) return toast('Excel library not loaded');
+    else exportLedgersXlsx(sheets,name+'.xlsx').catch(fail);
+  }
   else if(t.dataset.act==='xlsx'){
     if(!window.ExcelJS) return toast('Excel library not loaded');
     (view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`)).catch(fail);
@@ -285,7 +300,13 @@ document.addEventListener('submit',async ev=>{
 document.addEventListener('change',async ev=>{
   const t=ev.target;
   try{
-    if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
+    if(t.dataset.pick){
+      const k=t.dataset.pick;
+      const keys=k==='*'?[...$('main').querySelectorAll('[data-pick]')].map(x=>x.dataset.pick).filter(x=>x!=='*'):[k];
+      for(const x of keys) ui.pick[t.checked?'add':'delete'](x);
+      t.blur();render();
+    }
+    else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
     else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});toast('Saved')}
     else if(t.id==='lock'){await setCfg({lock:t.value});toast(t.value?'Locked':'Unlocked')}
     else if(t.id==='imp'&&t.files[0]){

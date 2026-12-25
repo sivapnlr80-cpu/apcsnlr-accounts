@@ -64,11 +64,12 @@ header{flex-wrap:nowrap;padding:0 0 6px}header div{order:0;flex:1}header img{hei
 #print h3{text-align:center}
 #print table{width:100%;border-collapse:collapse}
 #print td{border:1px solid #000;padding:3px 5px}
-#print .n{text-align:right}
+#print .n{text-align:right}#print .d{white-space:nowrap}#print table+table{margin-top:10px}
 #print .h td{font-weight:700;text-align:center;background:#e7ebf0;print-color-adjust:exact}
 #print .b td{font-weight:700}
 #print .gap td{border:0}
 #print .sign{display:flex;justify-content:space-between;margin-top:60px;font-weight:700;break-inside:avoid}
 #print .gap td{height:10px}
 }
+.pick summary{cursor:pointer;font-weight:700}.pick label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:6px 0}.pick input{width:auto;min-width:0;margin:0}
 @media print{#print .page+.page{break-before:page}#print .day{table-layout:fixed;font-size:10px}#print .day tr,#print .dayend{break-inside:avoid}#print .day td{overflow-wrap:anywhere}#print .end{text-align:center;font-weight:700}}

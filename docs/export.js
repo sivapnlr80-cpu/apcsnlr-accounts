@@ -20,16 +20,27 @@ const signs=()=>`<div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}
 const headRow=(b,i)=>!i||(!b[i-1].length&&b[i].every(x=>typeof x==='string'));
 const boldRow=r=>r.some(x=>/^(Grand Total|Total.*|Opening.*|Closing.*|Surplus|Deficit|Balance to pay)$/.test(x));
 
-function exportPdf(rows,name){
+function tableHtml(rows){
   const [head,...body]=rows;
   while(body.length&&!body[0].length) body.shift();
-  const n=Math.max(...body.map(r=>r.length));
-  const tr=(r,i)=>{
-    const h=headRow(body,i);
-    const cls=!r.length?'gap':h?'h':boldRow(r)?'b':'';
-    return `<tr class="${cls}">${r.length?Array.from({length:n},(_,j)=>{const v=r[j]??'';return typeof v==='number'?`<td class="n">${v.toLocaleString('en-IN')}</td>`:`<td>${esc(v)}</td>`}).join(''):`<td colspan="${n}"></td>`}</tr>`;
+  // Blocks separated by an empty row get their own table when their column counts differ.
+  const groups=[];let block=[],wid=0;
+  const close=()=>{if(!block.length) return;const g=groups[groups.length-1];if(g&&g.n===wid) g.at.push(...block);else groups.push({n:wid,at:[...block]});block=[];wid=0};
+  body.forEach((r,i)=>{block.push(i);if(r.length) wid=Math.max(wid,r.length);else close()});
+  close();
+  const cell=v=>typeof v==='number'?`<td class="n">${v.toLocaleString('en-IN')}</td>`:`<td${/^\d\d-\d\d-\d{4}$/.test(v)?' class="d"':''}>${esc(v)}</td>`;
+  const tr=(i,n)=>{
+    const r=body[i],cls=!r.length?'gap':headRow(body,i)?'h':boldRow(r)?'b':'';
+    return `<tr class="${cls}">${r.length?Array.from({length:n},(_,j)=>cell(r[j]??'')).join(''):`<td colspan="${n}"></td>`}</tr>`;
   };
-  printHtml(`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table>${signs()}`,name);
+  const tables=groups.map(({n,at})=>`<table><thead>${tr(at[0],n)}</thead><tbody>${at.slice(1).map(i=>tr(i,n)).join('')}</tbody></table>`).join('');
+  return `<h3>${esc(head.join(' '))}</h3>${tables}${signs()}`;
+}
+const exportPdf=(rows,name)=>printHtml(tableHtml(rows),name);
+// One page (or more) per ledger, each with the letterhead and signatures.
+function exportLedgersPdf(sheets,name){
+  const head=document.querySelector('header').outerHTML;
+  printHtml(sheets.map(s=>`<section class="page">${head}${tableHtml(s)}</section>`).join(''),name,'body>header{display:none!important}');
 }
 
 function printHtml(html,name,css=''){
@@ -43,8 +54,8 @@ function printHtml(html,name,css=''){
 }
 
 const line={style:'thin'};
-async function workbook(w,tab,landscape,file,fill){
-  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(tab,{pageSetup:{paperSize:9,orientation:landscape?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.4,bottom:.5,header:.2,footer:.2}},headerFooter:{oddFooter:'&CPage &P of &N'}});
+function addSheet(wb,w,tab,landscape,fill){
+  const ws=wb.addWorksheet(tab,{pageSetup:{paperSize:9,orientation:landscape?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.4,bottom:.5,header:.2,footer:.2}},headerFooter:{oddFooter:'&CPage &P of &N'}});
   ws.columns=w.map(width=>({width}));
   const px=Math.round(w.reduce((a,x)=>a+x*7+5,0));
   const image=(base64,height)=>ws.addImage(wb.addImage({base64,extension:'png'}),{tl:{nativeCol:0,nativeColOff:0,nativeRow:ws.rowCount-1,nativeRowOff:0},ext:{width:px,height}});
@@ -57,10 +68,16 @@ async function workbook(w,tab,landscape,file,fill){
   SIGNS.forEach((t,i)=>{x.textAlign=['left','center','right'][i];x.fillText(t,px*i/2,14)});
   ws.addRow([]).height=20;
   image(s.toDataURL(),20);
+}
+async function saveBook(wb,file){
   download(file,new Blob([await wb.xlsx.writeBuffer()]));
 }
 
-async function exportXlsx(rows,tab,file){
+async function workbook(w,tab,landscape,file,fill){
+  const wb=new ExcelJS.Workbook();addSheet(wb,w,tab,landscape,fill);await saveBook(wb,file);
+}
+
+function addRows(wb,rows,tab){
   const [head,...body]=rows;
   while(body.length&&!body[0].length) body.shift();
   const n=Math.max(...body.map(r=>r.length));
@@ -68,7 +85,7 @@ async function exportXlsx(rows,tab,file){
   let w=Array.from({length:n},(_,i)=>Math.min(45,Math.max(4,...body.map(r=>len(r[i])+2))));
   const sum=()=>w.reduce((a,b)=>a+b,0);
   if(sum()<90){const k=90/sum();w=w.map(x=>x*k)}
-  await workbook(w,tab,sum()>100,file,ws=>{
+  addSheet(wb,w,tab,sum()>100,ws=>{
     const title=ws.addRow([head.join(' ')]);ws.mergeCells(title.number,1,title.number,n);
     title.getCell(1).font={name:'Arial',size:12,bold:true};
     title.getCell(1).alignment={horizontal:'center'};
@@ -89,6 +106,19 @@ async function exportXlsx(rows,tab,file){
     });
     ws.pageSetup.printTitlesRow=`${top}:${top}`;
   });
+}
+
+async function exportXlsx(rows,tab,file){
+  const wb=new ExcelJS.Workbook();addRows(wb,rows,tab);await saveBook(wb,file);
+}
+async function exportLedgersXlsx(sheets,file){
+  const wb=new ExcelJS.Workbook(),used=new Set();
+  for(const rows of sheets){
+    const base=String(rows[0][1]).replace(/[\\\/?*\[\]:]/g,' ').trim().slice(0,28)||'Ledger';
+    let tab=base;for(let i=2;used.has(tab.toLowerCase());i++) tab=`${base} ${i}`;
+    used.add(tab.toLowerCase());addRows(wb,rows,tab);
+  }
+  await saveBook(wb,file);
 }
 
 function words(n){
@@ -124,7 +154,7 @@ function exportDaybookPdf(days,name){
   const td=c=>`<td colspan="${c.cs}" rowspan="${c.rs}" style="text-align:${c.a};font-weight:${c.b?700:400};color:#${c.c||'000'}">${typeof c.v==='number'?money(c.v):esc(c.v)}</td>`;
   const widths=[34,11,11,11,11,11,11];
   const head=document.querySelector('header').outerHTML;
-  printHtml(days.map((d,i)=>`<section class="page">${head}<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${dayGrid(d).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</table><div class="dayend"><p><b>${closing(d).replace(' : ',' :</b> ')}</p>${i===days.length-1?`<p class="end">${END}</p>`:''}${signs()}</div></section>`).join(''),name,'@page{size:A4 landscape}body>header{display:none!important}');
+  printHtml(days.map((d,i)=>`<section class="page">${head}<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${[[0,3],[3]].map(([x,y],h)=>`<${h?'tbody':'thead'}>${dayGrid(d).slice(x,y).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</${h?'tbody':'thead'}>`).join('')}</table><div class="dayend"><p><b>${closing(d).replace(' : ',' :</b> ')}</p>${i===days.length-1?`<p class="end">${END}</p>`:''}${signs()}</div></section>`).join(''),name,'@page{size:A4 landscape}body>header{display:none!important}');
 }
 
 async function exportDaybookXlsx(days,file){
