@@ -80,7 +80,7 @@ daybook(){
   sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank','Payment Cash','Payment Bank'],...es.map(e=>[dmy(e.d),vno[e.id],e.p,hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
   const dates=[...new Set(es.map(e=>e.d))];
   days=(dates.length?dates:[ui.to]).map(d=>{
-    const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{no:vno[e.id],p:`${e.p} (${hname(e.h)})`,v}});
+    const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{p:`${e.p} (${hname(e.h)})`,v}});
     return{date:dmy(d),list,t,op:cashAt(d),cl:cashAt(d,true)};
   });
   return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;

@@ -102,15 +102,15 @@ const money=v=>v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFraction
 const cell=(v,o={})=>({v,cs:1,rs:1,a:typeof v==='number'?'right':'center',...o});
 function dayGrid({date,list,t,op,cl}){
   const both=v=>[v[0],v[1],v[0]+v[1],v[2],v[3],v[2]+v[3]];
-  const sums=(label,o)=>[cell(''),cell(label,{a:'right',...o}),cell(''),...both(t).map(v=>cell(v,o))];
-  const blank=()=>Array.from({length:9},()=>cell(''));
-  const last=(label,a,mid,b,o)=>[cell(''),cell(label,{a:'right',...o}),cell(''),cell(a,o),cell(''),cell(mid,{a:'right',...o}),cell(b,o),cell(''),cell('')];
+  const sums=(label,o)=>[cell(label,{a:'right',...o}),...both(t).map(v=>cell(v,o))];
+  const blank=()=>Array.from({length:7},()=>cell(''));
+  const last=(label,a,mid,b,o)=>[cell(label,{a:'right',...o}),cell(a,o),cell(''),cell(mid,{a:'right',...o}),cell(b,o),cell(''),cell('')];
   return [
-    [cell(`Date : ${date}`,{cs:2,a:'left',b:1}),cell('Day Book',{cs:3,b:1}),cell('Cash Counter Name :',{cs:4,a:'right',b:1})],
-    [cell('Voucher No.',{rs:2,b:1}),cell('Particulars',{rs:2,b:1}),cell('Society Voucher No.',{rs:2,b:1}),cell('Receipts',{cs:3,b:1}),cell('Payments',{cs:3,b:1})],
+    [cell(`Date : ${date}`,{a:'left',b:1}),cell('Day Book',{cs:3,b:1}),cell('Cash Counter Name :',{cs:3,a:'right',b:1})],
+    [cell('Particulars',{rs:2,b:1}),cell('Receipts',{cs:3,b:1}),cell('Payments',{cs:3,b:1})],
     ['Cash(₹)','Transfer(₹)','Total','Cash(₹)','Transfer(₹)','Total'].map(v=>cell(v,{b:1})),
     blank(),
-    ...list.map(({no,p,v})=>[cell(no),cell(p,{a:'left'}),cell(''),...both(v.map(Number)).map((x,i)=>cell(v[i<3?0:2]===''?'':x,{a:'right'}))]),
+    ...list.map(({p,v})=>[cell(p,{a:'left'}),...both(v.map(Number)).map((x,i)=>cell(v[i<3?0:2]===''?'':x,{a:'right'}))]),
     sums('Total(₹)',{c:'a00000'}),
     sums('Grand Total',{b:1}),
     last('Opening Balance (₹)',op,'Day end closing cash',cl,{c:'2e7d32'}),
@@ -121,13 +121,13 @@ const closing=d=>`Day end closing cash : ${words(d.cl)}`,END='**END OF STATEMENT
 
 function exportDaybookPdf(days,name){
   const td=c=>`<td colspan="${c.cs}" rowspan="${c.rs}" style="text-align:${c.a};font-weight:${c.b?700:400};color:#${c.c||'000'}">${typeof c.v==='number'?money(c.v):esc(c.v)}</td>`;
-  const widths=[8,22,10,10,10,10,10,10,10];
+  const widths=[34,11,11,11,11,11,11];
   printHtml(days.map(d=>`<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${dayGrid(d).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</table><p><b>${closing(d).replace(' : ',' :</b> ')}</p>`).join('')+`<p class="end">${END}</p>`,name,'@page{size:A4 landscape}');
 }
 
 async function exportDaybookXlsx(days,file){
-  await workbook([11,34,14,14,14,14,14,14,14],'Day Book',true,file,ws=>{
-    const whole=(text,o)=>{const r=ws.addRow([text]);ws.mergeCells(r.number,1,r.number,9);r.getCell(1).font={name:'Arial',size:10,bold:!!o.b};r.getCell(1).alignment={horizontal:o.a}};
+  await workbook([50,15,15,15,15,15,15],'Day Book',true,file,ws=>{
+    const whole=(text,o)=>{const r=ws.addRow([text]);ws.mergeCells(r.number,1,r.number,7);r.getCell(1).font={name:'Arial',size:10,bold:!!o.b};r.getCell(1).alignment={horizontal:o.a}};
     for(const d of days){
       ws.addRow([]);
       const start=ws.rowCount+1,used=new Set();

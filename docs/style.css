@@ -71,4 +71,4 @@ header{flex-wrap:nowrap;padding:0 0 6px}header div{order:0;flex:1}header img{hei
 #print .sign{display:flex;justify-content:space-between;margin-top:60px;font-weight:700;break-inside:avoid}
 #print .gap td{height:10px}
 }
-@media print{#print .day{table-layout:fixed;font-size:10px}#print .day td{overflow-wrap:anywhere}#print .end{text-align:center;font-weight:700}}
+@media print{#print .day{table-layout:fixed;font-size:10px;break-inside:avoid}#print .day td{overflow-wrap:anywhere}#print .end{text-align:center;font-weight:700}}
