@@ -3,6 +3,7 @@ contingent:['Contingent Expenses','expense'],meeting:['Meeting Expenses','expens
 ncub:['Current A/c. NCUB','bank'],apgb:['Current A/c. APGB','bank'],fd:['Fixed Deposit / Investment - APGB','asset'],debtors:['Sundry Debtors / Advances','asset'],creditors:['Sundry Creditors','liability']};
 const TYPES={income:'Income',expense:'Expense',bank:'Bank',asset:'Asset',liability:'Liability'};
 const VIEWS={home:'Dashboard',add:'+ Entry',daybook:'Day Book',ledger:'Ledger',rp:'Receipts & Payments',pl:'Income & Expenditure',bs:'Balance Sheet',trial:'Trial Balance',heads:'Settings'};
+const MENU=['home','add','diary','daybook','reports','heads'],REPORTS=['ledger','rp','pl','bs','trial'];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>Number.isFinite(+v)?+v:0;
@@ -164,7 +165,8 @@ heads(){
 function render(){
   if(!ready) return;
   const v=view();
-  $('nav').innerHTML=Object.entries(VIEWS).filter(([k])=>allowed(k)).map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}">${l}</a>`).join('')+'<button id="out">Sign out</button>';
+  const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
+  $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
   $('main').innerHTML=V[v]();
 }
 function refresh(){
@@ -230,6 +232,9 @@ async function download(name,data){
 }
 
 document.addEventListener('click',async ev=>{
+  // Close the Reports menu on an outside click or after a choice.
+  const menu=$('nav').querySelector('details');
+  if(menu&&(!menu.contains(ev.target)||ev.target.closest('a'))) menu.open=false;
   if(ev.target.closest('.pick summary')) ui.pickOpen=!ui.pickOpen;
   const t=ev.target.closest('button');if(!t) return;
   if(t.id==='out') return logout();
