@@ -1,8 +1,8 @@
 function letterhead(){
-  const c=document.createElement('canvas'),x=c.getContext('2d'),[l,r]=document.querySelectorAll('header img');
+  const c=document.createElement('canvas'),x=c.getContext('2d'),l=document.querySelector('header img');
   c.width=2400;c.height=456;x.scale(3,3);x.fillStyle='#fff';x.fillRect(0,0,800,152);
   const put=(img,left)=>{if(!img?.naturalWidth) return;const k=Math.min(120/img.naturalWidth,120/img.naturalHeight),w=img.naturalWidth*k,h=img.naturalHeight*k;x.drawImage(img,left?(120-w)/2:680+(120-w)/2,(144-h)/2,w,h)};
-  put(l,1);put(r);
+  put(l,1);
   x.textAlign='center';
   for(const [t,y,f,col] of [
     ['THE ANDHRA PRADESH CO-OPERATIVE SERVICE',24,'bold 21px','#0d47a1'],
