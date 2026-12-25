@@ -16,6 +16,7 @@ function letterhead(){
 }
 
 const SIGNS=['TREASURER','SECRETARY','PRESIDENT'];
+const signs=()=>`<div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}</div>`;
 const headRow=(b,i)=>!i||(!b[i-1].length&&b[i].every(x=>typeof x==='string'));
 const boldRow=r=>r.some(x=>/^(Grand Total|Total.*|Opening.*|Closing.*|Surplus|Deficit|Balance to pay)$/.test(x));
 
@@ -28,13 +29,13 @@ function exportPdf(rows,name){
     const cls=!r.length?'gap':h?'h':boldRow(r)?'b':'';
     return `<tr class="${cls}">${r.length?Array.from({length:n},(_,j)=>{const v=r[j]??'';return typeof v==='number'?`<td class="n">${v.toLocaleString('en-IN')}</td>`:`<td>${esc(v)}</td>`}).join(''):`<td colspan="${n}"></td>`}</tr>`;
   };
-  printHtml(`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table>`,name);
+  printHtml(`<h3>${esc(head.join(' '))}</h3><table><thead>${tr(body[0],0)}</thead><tbody>${body.map((r,i)=>i?tr(r,i):'').join('')}</tbody></table>${signs()}`,name);
 }
 
 function printHtml(html,name,css=''){
   document.getElementById('print')?.remove();
   const d=document.createElement('div');d.id='print';
-  d.innerHTML=(css?`<style>@media print{${css}}</style>`:'')+html+`<div class="sign">${SIGNS.map(s=>`<span>${s}</span>`).join('')}</div>`;
+  d.innerHTML=(css?`<style>@media print{${css}}</style>`:'')+html;
   document.body.append(d);
   const title=document.title;document.title=name;
   addEventListener('afterprint',()=>{document.title=title},{once:true});
@@ -122,7 +123,8 @@ const closing=d=>`Day end closing cash : ${words(d.cl)}`,END='**END OF STATEMENT
 function exportDaybookPdf(days,name){
   const td=c=>`<td colspan="${c.cs}" rowspan="${c.rs}" style="text-align:${c.a};font-weight:${c.b?700:400};color:#${c.c||'000'}">${typeof c.v==='number'?money(c.v):esc(c.v)}</td>`;
   const widths=[34,11,11,11,11,11,11];
-  printHtml(days.map(d=>`<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${dayGrid(d).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</table><p><b>${closing(d).replace(' : ',' :</b> ')}</p>`).join('')+`<p class="end">${END}</p>`,name,'@page{size:A4 landscape}');
+  const head=document.querySelector('header').outerHTML;
+  printHtml(days.map((d,i)=>`<section class="page">${head}<table class="day"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>${dayGrid(d).map(r=>`<tr>${r.map(td).join('')}</tr>`).join('')}</table><div class="dayend"><p><b>${closing(d).replace(' : ',' :</b> ')}</p>${i===days.length-1?`<p class="end">${END}</p>`:''}${signs()}</div></section>`).join(''),name,'@page{size:A4 landscape}body>header{display:none!important}');
 }
 
 async function exportDaybookXlsx(days,file){
