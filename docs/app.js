@@ -1,4 +1,4 @@
-const HEADS={diary:['Diary Collections','income'],sale:['Sales (Bags etc.)','income'],rent_room:['Room Rent','income'],rent_apgb:['APGB Rent','income'],interest:['Interest on Investment','income'],other_income:['Other Income','income'],
+const HEADS={diary:['Diary Collections - New','income'],diary_old:['Diary Collections - Old','income'],sale:['Sales (Bags etc.)','income'],rent_room:['Room Rent','income'],rent_apgb:['APGB Rent','income'],interest:['Interest on Investment','income'],other_income:['Other Income','income'],
 contingent:['Contingent Expenses','expense'],meeting:['Meeting Expenses','expense'],transport:['Transport & Labour','expense'],felicitation:['Felicitation Expenses','expense'],diary_dues:['Diary Payment (AP Coop. Service Assn.)','expense'],bags:['Bags Purchase','expense'],rent_share:['Rent Share (Dist. Coop. ECCS)','expense'],electricity:['Electricity Charges Share','expense'],property_tax:['Property Tax Share','expense'],prof_tax:['Professional Tax Share','expense'],maintenance:['Premises Maintenance','expense'],
 ncub:['Current A/c. NCUB','bank'],apgb:['Current A/c. APGB','bank'],fd:['Fixed Deposit / Investment - APGB','asset'],debtors:['Sundry Debtors / Advances','asset'],creditors:['Sundry Creditors','liability']};
 const TYPES={income:'Income',expense:'Expense',bank:'Bank',asset:'Asset',liability:'Liability'};
@@ -202,7 +202,7 @@ async function submit(){
       }
     }
     if(!items.length||items.some(x=>x[1]<=0)) return toast('Enter an amount');
-    const link=k==='R'&&d.h==='diary'&&!ui.bulk?d.m||'':'';
+    const link=k==='R'&&(d.h==='diary'||d.h==='diary_old')&&!ui.bulk?d.m||'':'';
     for(const [p,v] of items){
       if(ui.mode==='bank'&&d.h!==d.bank){
         const pair=newId();
