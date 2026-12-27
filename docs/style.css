@@ -78,3 +78,4 @@ header{flex-wrap:nowrap;padding:0 0 6px}header div{order:0;flex:1}header img{hei
 header img{cursor:pointer}
 button.off{opacity:.4}
 dialog.card{margin:auto;border:1px solid var(--ln);min-width:260px}dialog::backdrop{background:#0008}
+#who{text-align:right;font-size:12px;padding:2px 10px;color:#1f2a44;background:#fff;overflow-wrap:anywhere}@media print{#who{display:none!important}}

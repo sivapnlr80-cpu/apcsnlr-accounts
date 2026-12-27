@@ -14,7 +14,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[];
+let canWrite=false,isAdmin=false,isGuest=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[];
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
@@ -42,6 +42,7 @@ const row=(c,cls)=>Object.assign(c,{cls});
 const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label>${['xlsx','pdf'].map(k=>`<button ${isGuest?'class="off" aria-disabled="true"':`data-act="${k}"`}>Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
+const when=t=>t?new Date(+t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'-';
 let sheet=[],days=[];
 function ledgerData(h){
   const cash=h==='cash',debit=cash||['bank','asset','expense'].includes(htype(h));
@@ -158,12 +159,14 @@ heads(){
   ${isAdmin?`<form id="pinf" class="row"><label>Passphrase for entry and changes (${cfg.pinset?'ON':'OFF'}, 8+ characters)<input type="password" id="pin" autocomplete="new-password" minlength="8" required></label><button class="pri">${cfg.pinset?'Change':'Set'}</button></form>`:''}
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>${isAdmin?`
+  <div class="card"><h3>Login log (last 200)</h3>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>
   <form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
   ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`:''}`;
 }};
 
 function render(){
   if(!ready) return;
+  $('who').textContent='You are logged in as '+me;
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:isGuest?`<a class="off" aria-disabled="true">${VIEWS[k]}</a>`:'';
   $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
@@ -390,7 +393,7 @@ const bio={
     const s=bioSaved();
     if(s.data) secret=await open_(await prfKey(s.id,s.salt),s.data);
     else{await assertBio(s.id);secret=await keyStore('readonly',t=>t.get('k'))}
-    device=secret.device;bump();await load();
+    device=secret.device;bump();await logIn();await load();
   },
   async forget(){
     const s=bioSaved();
@@ -430,7 +433,7 @@ async function setCfg(patch){await api('config',{config:patch});Object.assign(cf
 async function load(){
   if(!token&&!device) return;
   const j=await api('load');
-  me=j.email;users=j.users||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isAdmin=j.role==='admin';
+  me=j.email;users=j.users||[];logins=j.logins||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
@@ -449,7 +452,11 @@ async function load(){
   for(const r of j.diary){const o=r.data[0]==='{'?JSON.parse(r.data):await open_(key,r.data);dn[r.id]=o}
   diary=dn;rows=next;ready=true;refresh();offerBio();
 }
+const logIn=()=>api('login').then(j=>sessionStorage.setItem('sid',j.sid||'')).catch(()=>{});
 function logout(){
+  const sid=sessionStorage.getItem('sid');
+  if(sid) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'logout',sid}),keepalive:true}).catch(()=>{});
+  sessionStorage.removeItem('sid');
   token='';key=null;rows={};ready=false;sessionStorage.removeItem('t');
   google.accounts.id.disableAutoSelect();
   location.reload();
@@ -458,7 +465,7 @@ function bump(){clearTimeout(idle);if(token||device)idle=setTimeout(logout,15*60
 const boot=()=>load().catch(e=>{$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
 window.addEventListener('load',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
-  google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';boot()}});
+  google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn().then(boot)}});
   if(token){bump();boot()}
   else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);

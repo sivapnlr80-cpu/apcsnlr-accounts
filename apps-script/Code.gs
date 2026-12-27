@@ -18,11 +18,16 @@ function setup() {
 function doPost(ev) {
   try {
     const req = JSON.parse(ev.postData.contents);
+    if (req.action === 'logout') {
+      withLock(() => endLogin(req.sid));
+      return reply({ ok: true });
+    }
     const email = req.device ? deviceEmail(req.device) : verify(req.token);
     const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
+    if (req.action === 'login') return reply({ sid: withLock(() => startLogin(email, role)) });
     if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer' || role === 'guest'), users: role === 'admin' ? readUsers() : [] });
+      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer' || role === 'guest'), users: role === 'admin' ? readUsers() : [], logins: role === 'admin' ? readLogins() : [] });
     }
     if (role === 'guest') return reply({ error: 'Not allowed' });
     const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
@@ -53,6 +58,51 @@ function doPost(ev) {
 
 function reply(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function withLock(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const out = fn();
+    SpreadsheetApp.flush();
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function logins() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Logins') || ss.insertSheet('Logins').appendRow(['session', 'email', 'login', 'logout']);
+}
+
+function startLogin(email, role) {
+  if (role === 'guest') {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('in_' + email)) return '';
+    cache.put('in_' + email, '1', 60);
+  }
+  const sid = Utilities.getUuid();
+  logins().appendRow([safe(sha(sid)), safe(email), Date.now(), '']);
+  return sid;
+}
+
+function endLogin(sid) {
+  if (!sid) return;
+  const hash = sha(String(sid));
+  const sh = logins();
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) {
+    if (data[i][0] !== hash || data[i][3]) continue;
+    sh.getRange(i + 1, 4, 1, 1).setValues([[Date.now()]]);
+    return;
+  }
+}
+
+function readLogins() {
+  return logins().getDataRange().getValues().slice(1).slice(-200).reverse()
+    .map((r) => ({ email: r[1], in: r[2], out: r[3] }));
 }
 
 const DEVICE_DAYS = 30;
