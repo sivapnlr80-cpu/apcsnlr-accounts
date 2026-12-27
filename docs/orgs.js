@@ -15,11 +15,11 @@ const rank=(list,v)=>{const i=list.indexOf(v);return i<0?list.length:i};
 // Same order everywhere: offices as listed above, then divisions and sub-divisions.
 const orgOrder=(a,b)=>a.t==='member'&&b.t==='member'?rank(OFFICES.map(o=>o[1]),a.sub)-rank(OFFICES.map(o=>o[1]),b.sub)
   :a.t==='society'&&b.t==='society'?rank(Object.keys(DIVS),a.div)-rank(Object.keys(DIVS),b.div)||rank(DIVS[a.div]||[],a.sub)-rank(DIVS[a.div]||[],b.sub):0;
-// Societies follow the due-wise table; a member with a due gets one big diary, poster and bag.
-const autoKit=(t,due,kit)=>{const none={s:0,bg:0,po:0,bag:0};if(!(due>0))return none;if(t==='member')return{s:0,bg:1,po:1,bag:1};return slabs(kit).some(x=>due>=x[0])?kitFor(due,kit):none};
+// Societies follow the due-wise table; a member with a due gets the year's member rule.
+const autoKit=(t,due,c)=>{const none={s:0,bg:0,po:0,bag:0};if(!(due>0))return none;if(t==='member'){const [s,bg,po,bag]=c.mk;return{s,bg,po,bag}}return slabs(c.kit).some(x=>due>=x[0])?kitFor(due,c.kit):none};
 
 // A society or member with a due but nothing entered gets the diaries the rule gives for that due.
-const filled=r=>(r.t==='society'||r.t==='member')&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag))?{...r,...autoKit(r.t,num(r.due),dcfg(r.y).kit)}:r;
+const filled=r=>(r.t==='society'||r.t==='member')&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag))?{...r,...autoKit(r.t,num(r.due),dcfg(r.y))}:r;
 
 // Add / edit form: pick the office, or the division and sub-division, from the fixed lists.
 function orgFields(e,R){
@@ -47,7 +47,7 @@ document.addEventListener('change',ev=>{
   if(k==='off'){if(el.value==='+'){e.newOff=1;e.div=e.sub=''}else{e.newOff=0;[e.div,e.sub]=el.value.split('|')}}
   else e[k]=el.value;
   if(k==='due'||k==='t'){
-    Object.assign(e,autoKit(e.t,num(e.due),dcfg(DV.year).kit));
+    Object.assign(e,autoKit(e.t,num(e.due),dcfg(DV.year)));
     for(const f of ['s','bg','po','bag']) $('f_'+f).value=e[f];
   }
   if(['off','t','div','sub'].includes(k)){el.blur();render()}
@@ -57,7 +57,7 @@ document.addEventListener('change',async ev=>{
   const id=ev.target.dataset.due;
   if(!id||!diary[id]) return;
   const old=diary[id],due=Math.max(0,num(ev.target.value)),cur=parties(DV.year).find(r=>r.id===id);
-  const r={...old,due,...autoKit(old.t,due,dcfg(DV.year).kit),sub:cur.sub};
+  const r={...old,due,...autoKit(old.t,due,dcfg(DV.year)),sub:cur.sub};
   const show=x=>{for(const f of ['s','bg','po','bag']){const i=document.querySelector(`[data-qty="${CSS.escape(id)}"][data-k="${f}"]`);if(i){i.value=num(x[f]);clean(i)}}if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
   const box=ev.target;
   diary[id]=r;show(r);

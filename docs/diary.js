@@ -1,7 +1,7 @@
 const DV={year:+today.slice(0,4),tab:'abstract',div:'',q:'',edit:null};
 let diary={};
 VIEWS.diary='Diary';
-const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',...(cfg.diary||{})[y]});
+const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',mk:[0,1,1,1],...(cfg.diary||{})[y]});
 const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
 const collected=()=>{const m={};for(const e of all())if(e.m&&e.s==='R')m[e.m]=(m[e.m]||0)+amt(e);return m};
 // Old balance = arrears not yet covered by "Old" receipts; "received before app" goes against arrears first.
@@ -25,8 +25,8 @@ function diaryCard(){
 const COLS_=['arr','due','tot','rec','bal','s','bg','po','bag'];
 const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big','Poster','Bag'];
 
-async function saveParties(list){
-  editPass='';
+async function saveParties(list,samePass){
+  if(!samePass) editPass='';
   const out=[];
   for(const r of list) out.push({id:r.id,data:key?await seal(r):JSON.stringify(r)});
   for(let i=0;i<out.length;i+=200) await api('diary',{rows:out.slice(i,i+200)});
@@ -40,7 +40,26 @@ const slabEditor=(kit,scope,dis='')=>`<h3>Diaries for each society, by its due</
 async function setKit(scope,list){
   const kit=slabText(list);
   if(scope==='ny') DV.ny.kit=kit;
-  else{editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),kit}}});toast('Saved')}
+  else await changeRule({kit})
+}
+// Saves a rule change and carries it into that year's societies and members. Each due or
+// count that still follows the old rule takes the new value; numbers typed by hand stay.
+async function changeRule(patch){
+  const y=DV.year,old=dcfg(y),now={...old,...patch},rows=[];
+  for(const r of Object.values(diary)){
+    if(r.x||r.y!==y||(r.t!=='society'&&r.t!=='member')) continue;
+    const k=r.t==='society'?'soc':'mem',n={...r};
+    if(num(now[k])>0&&num(r.due)===num(old[k])) n.due=num(now[k]);
+    if(num(r.s)+num(r.bg)+num(r.po)+num(r.bag)){
+      const was=autoKit(r.t,num(r.due),old),next=autoKit(r.t,num(n.due),now);
+      for(const f in next) if(num(r[f])===was[f]) n[f]=next[f];
+    }
+    if(['due','s','bg','po','bag'].some(f=>num(n[f])!==num(r[f]))) rows.push(n);
+  }
+  editPass='';
+  await setCfg({diary:{...cfg.diary,[y]:now}});
+  if(rows.length) await saveParties(rows,true);
+  toast(rows.length?`Rule saved, ${rows.length} rows updated`:'Rule saved');
 }
 const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
@@ -117,9 +136,10 @@ V.diary=function(){
   ${isAdmin?`<form class="card" id="stockin"><h3>+ Add stock received (${y})</h3><div class="grid">${qty('in')}</div><br><button class="pri">Add to stock</button></form>`:''}
   <form class="card" id="issue"><h3>Give for Sale / Free (${y})</h3><div class="row"><label>Type<select id="is_t"><option value="sale">Sale</option><option value="free">Free</option></select></label><label>Given to<input id="is_n" required></label><label>Price ₹ (sale)<input type="number" min="0" id="is_price"></label><label>Received ₹<input type="number" min="0" id="is_rc"></label></div><div class="grid">${qty('is')}</div><br><button class="pri">Issue</button><p class="mu">Money from a sale is entered in + Entry under “Sales - Diaries”.</p></form>
   ${out.length?`<div class="card"><h3>Sale / Free issued</h3>${table(['Given to','Type','Small','Big','Poster','Bag',''],out.map(r=>[esc(r.n),r.t==='sale'?'Sale':'Free',...['s','bg','po','bag'].map(f=>fmt(r[f])),`<button data-party="${esc(r.id)}" aria-label="Edit">✎</button>`]),[2,3,4,5])}</div>`:''}`;
-  return bar+stockForms+`<div class="card"><h3>${y}: total received from State (correct here if wrong)</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
-  <div class="card"><h3>Yearly collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}</div>${slabEditor(c.kit,'c',dis)}
-  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small, big, poster and bag by the table above; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>${isAdmin&&DV.ny?`
+  const rule=`<div class="card"><h3>${y}: collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}</div>${slabEditor(c.kit,'c',dis)}<h3>Diaries for each member with a due</h3>${table(['Small','Big','Poster','Bag'],[c.mk.map((v,i)=>`<input type="number" min="0" data-mk="${i}" value="${v}" aria-label="Member ${['Small','Big','Poster','Bag'][i]}" ${dis}>`)])}<p class="mu">A change here updates the ${y} societies and members list. Numbers typed by hand are kept.</p>
+  ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small, big, poster and bag by the table above; member = the member table; it stops when stock runs out.</p>`:''}</div>`;
+  return bar+rule+stockForms+`<div class="card"><h3>${y}: total received from State (correct here if wrong)</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
+${isAdmin&&DV.ny?`
   <form class="card" id="nyf"><h3>Rule for ${y+1}</h3><div class="grid">${[['soc','Society due per year ₹','number'],['mem','Member due per year ₹','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" value="${esc(DV.ny[k])}" required></label>`).join('')}</div>${slabEditor(DV.ny.kit,'ny')}
   <p class="row"><button class="pri">Create ${y+1} list</button><button type="button" data-dact="nycancel">Cancel</button></p></form>`:''}`;
 };
@@ -184,7 +204,7 @@ document.addEventListener('click',async ev=>{
         for(const r of parties(y))for(const k in left)left[k]-=num(r[k]);
         const out=[];
         for(const r of parties(y).filter(r=>r.t!=='other'&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag)))){
-          const want=r.t==='society'?kitFor(num(r.due),c.kit):{bg:1,po:1,bag:1};
+          const want=autoKit(r.t,num(r.due),c);
           for(const k in want){want[k]=Math.max(0,Math.min(want[k],left[k]));left[k]-=want[k]}
           out.push({...r,...want});
         }
@@ -247,10 +267,12 @@ document.addEventListener('submit',async ev=>{
   }catch(e){b.disabled=false;fail(e)}
 });
 document.addEventListener('change',async ev=>{
-  const el=ev.target,{dv,dc,slab,col,scope}=el.dataset,v=el.value;
+  const el=ev.target,{dv,dc,slab,col,scope,mk}=el.dataset,v=el.value;
   try{
-    if(slab){const list=kitOf(scope);list[+slab][+col]=num(v);await setKit(scope,list)}
+    if(slab){const list=kitOf(scope);list[+slab][+col]=num(v);await setKit(scope,list);if(scope!=='ny'){clean(el);refresh()}}
+    else if(mk){const list=[...dcfg(DV.year).mk];list[+mk]=num(v);await changeRule({mk:list});clean(el);refresh()}
     else if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
-    else if(dc){editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});clean(el);toast('Saved')}
-  }catch(e){fail(e);if(dc||slab)render()}
+    else if(dc==='soc'||dc==='mem'){await changeRule({[dc]:num(v)});clean(el);refresh()}
+    else if(dc){editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:num(v)}}});clean(el);toast('Saved')}
+  }catch(e){fail(e);if(dc||slab||mk)render()}
 });
