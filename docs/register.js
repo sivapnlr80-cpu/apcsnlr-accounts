@@ -93,22 +93,37 @@ function listView(y,L){
     Object.entries(group(a,r=>r.sub)).map(([s,b])=>wide(12,`Name of the Sub-Division:- ${esc(s.toUpperCase())}`,'h')+b.map(line).join('')+total('Sub-Total :-',b)).join('')+total('Grand Total :-',a)));
   const offices=Object.entries(group(L.filter(isStaff),r=>r.sub)).map(([o,a])=>box(`Name of the Office :- ${esc(o)}`,'Name of the Member',a.map(line).join('')+total('Sub-Total :-',a)));
   const extra=L.filter(isExtra);
-  return `<div class="stockbar" id="stockstrip">${stockStrip(y)}</div>${socs.join('')}${offices.join('')}${extra.length?box('Sale, Free &amp; Others','Name',extra.map(line).join('')+total('TOTAL :-',extra)):''}${L.length?'':'<div class="card">Nothing to show.</div>'}`;
+  return `<div class="stockbar" id="stockstrip">${stockStrip(y)}</div>${socs.join('')}${offices.join('')}${extra.length?box('Sale, Free &amp; Others','Name',extra.map(line).join('')+total('TOTAL :-',extra)):''}${L.length?'':'<div class="card">Nothing to show.</div>'}${canWrite?`<div class="savebar" id="savebar">${saveBar()}</div>`:''}`;
 }
-// Distributing from the list: save the row at once, keep the cursor where it is.
-document.addEventListener('change',async ev=>{
-  const {qty,k}=ev.target.dataset;
-  if(!qty||!diary[qty]) return;
-  const old=filled(diary[qty]),v=Math.max(0,Math.floor(num(ev.target.value))),r={...old,[k]:v};
-  ev.target.value=v;diary[qty]=r;
-  const strip=()=>{if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
-  strip();
+// Edits in the list are shown at once and kept as drafts until Save; Clear drops them.
+const saveBar=()=>{const n=Object.keys(drafts).length;return `<span>${n?`<b>${n}</b> row${n>1?'s':''} changed, not saved`:'No unsaved changes'}</span><button type="button" data-draft="clear" ${n?'':'disabled'}>Clear</button><button type="button" class="pri" data-draft="save" ${n?'':'disabled'}>Save</button>`};
+// Updates the figures where they are, so the cursor and the buttons stay put.
+function repaint(){
+  const L=listRows(rows_(DV.year)),tmp=document.createElement('div');tmp.innerHTML=listView(DV.year,L);
+  const now=$('main').querySelectorAll('.list td'),next=tmp.querySelectorAll('.list td');
+  if(now.length!==next.length) return render();
+  next.forEach((td,i)=>{
+    const a=now[i].querySelector('input'),b=td.querySelector('input');
+    if(a&&b){if(a.value!==b.getAttribute('value'))a.value=b.getAttribute('value')}
+    else if(!td.classList.contains('act')&&now[i].innerHTML!==td.innerHTML) now[i].innerHTML=td.innerHTML;
+  });
+  $('stockstrip').innerHTML=stockStrip(DV.year);$('listsum').innerHTML=listSum(L);$('savebar').innerHTML=saveBar();
+}
+document.addEventListener('change',ev=>{
+  const {qty,k,due}=ev.target.dataset,id=qty||due;
+  if(!id||!diary[id]) return;
+  const old=filled(diary[id]),base=filled(drafts[id]||diary[id]),v=Math.max(0,Math.floor(num(ev.target.value)));
+  const r=due?{...base,due:v,...autoKit(base.t,v,dcfg(DV.year))}:{...base,[k]:v};
+  if(['due','s','bg','po','bag'].every(f=>num(r[f])===num(old[f]))) delete drafts[id]; else drafts[id]=r;
+  ev.target.value=v;repaint();
+});
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('button[data-draft]');if(!b) return;
+  if(b.dataset.draft==='clear'){drafts={};render();return toast('Changes cleared')}
+  b.disabled=true;
   try{
-    const box=ev.target;
-    await saveParties([r]);
-    clean(box);
-    const short=stockLeft(r.y,rows_(r.y)).filter(x=>x[2]<0).map(x=>x[0]);
-    toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
-    refresh();
-  }catch(e){diary[qty]=old;ev.target.value=num(old[k]);strip();fail(e)}
+    await saveParties(Object.values(drafts));
+    const short=stockLeft(DV.year,rows_(DV.year)).filter(x=>x[2]<0).map(x=>x[0]);
+    render();toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
+  }catch(e){b.disabled=false;fail(e)}
 });

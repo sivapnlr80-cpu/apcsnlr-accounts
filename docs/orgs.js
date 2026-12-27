@@ -54,20 +54,3 @@ document.addEventListener('change',ev=>{
   }
   if(['off','t','div','sub'].includes(k)){el.blur();render()}
 });
-// Due typed in the list: fill the diaries that go with it and save.
-document.addEventListener('change',async ev=>{
-  const id=ev.target.dataset.due;
-  if(!id||!diary[id]) return;
-  const old=diary[id],due=Math.max(0,num(ev.target.value)),cur=parties(DV.year).find(r=>r.id===id);
-  const r={...old,due,...autoKit(old.t,due,dcfg(DV.year)),sub:cur.sub};
-  const show=x=>{for(const f of ['s','bg','po','bag']){const i=document.querySelector(`[data-qty="${CSS.escape(id)}"][data-k="${f}"]`);if(i){i.value=num(x[f]);clean(i)}}if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
-  const box=ev.target;
-  diary[id]=r;show(r);
-  try{
-    await saveParties([r]);
-    clean(box);
-    const short=stockLeft(r.y,rows_(r.y)).filter(x=>x[2]<0).map(x=>x[0]);
-    toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
-    refresh();
-  }catch(e){diary[id]=old;ev.target.value=num(old.due);show(old);fail(e)}
-});

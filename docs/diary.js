@@ -1,8 +1,10 @@
 const DV={year:+today.slice(0,4),tab:'abstract',div:'',q:'',edit:null};
 let diary={};
+// Rows edited in the list and not yet saved, by id.
+let drafts={};
 VIEWS.diary='Diary';
 const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',mk:[0,1,1,1],...(cfg.diary||{})[y]});
-const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
+const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(r=>DV.tab==='list'&&drafts[r.id]||r).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
 const collected=()=>{const m={};for(const e of all())if(e.m&&e.s==='R')m[e.m]=(m[e.m]||0)+amt(e);return m};
 // Old balance = arrears not yet covered by "Old" receipts; "received before app" goes against arrears first.
 const rows_=y=>{
@@ -30,8 +32,10 @@ async function saveParties(list,samePass){
   const out=[];
   for(const r of list) out.push({id:r.id,data:key?await seal(r):JSON.stringify(r)});
   for(let i=0;i<out.length;i+=200) await api('diary',{rows:out.slice(i,i+200)});
-  for(const r of list) diary[r.id]=r;
+  for(const r of list){diary[r.id]=r;delete drafts[r.id]}
 }
+const listRows=R=>R.filter(r=>(DV.listOffice?r.t==='member'&&r.sub===DV.listOffice:r.t!=='member'&&(!DV.div||r.div===DV.div))&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
+const listSum=L=>`Due <b>₹${fmt(sum(L,'tot'))}</b> · Received <b class="in">₹${fmt(sum(L,'rec'))}</b> · Balance <b class="out">₹${fmt(sum(L,'bal'))}</b>`;
 // Slabs are stored as "due:small:big:poster:bag, ..." (poster and bag default to 1 in older rules); a society gets the highest slab its due reaches.
 const slabs=kit=>String(kit||'').split(',').filter(x=>x.trim()).map(x=>{const [due,s,bg,po,bag]=x.split(':').map(v=>v.trim()===''?NaN:Number(v));return [due||0,s||0,bg||0,Number.isFinite(po)?po:1,Number.isFinite(bag)?bag:1]});
 const slabText=list=>list.map(x=>x.join(':')).join(', ');
@@ -120,11 +124,11 @@ V.diary=function(){
     const divs=[...new Set(R.map(r=>r.div))].sort();
     const offs=[...new Set([...OFFICES.map(o=>o[1]),...R.filter(r=>r.t==='member').map(r=>r.sub)])];
     if(DV.listOffice&&!offs.includes(DV.listOffice)) DV.listOffice='';
-    const L=R.filter(r=>(DV.listOffice?r.t==='member'&&r.sub===DV.listOffice:r.t!=='member'&&(!DV.div||r.div===DV.div))&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
+    const L=listRows(R);
     const head=[`Arrears upto ${y-1}`,`Diary due in ${y}`,...HEAD_.slice(2)];
     sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Division','Office / Sub-division',...head,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','',...COLS_.map(f=>sum(L,f))]];
     return bar+`<div class="row"><label>Name of the Office<select data-dv="listOffice"><option value="">Societies (no office)</option>${offs.map(o=>`<option value="${esc(o)}" ${o===DV.listOffice?'selected':''}>${esc(o)}</option>`).join('')}</select></label><label>Division<select data-dv="div" ${DV.listOffice?'disabled':''}><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>
-    <p>Due <b>₹${fmt(sum(L,'tot'))}</b> · Received <b class="in">₹${fmt(sum(L,'rec'))}</b> · Balance <b class="out">₹${fmt(sum(L,'bal'))}</b></p>`+listView(y,L);
+    <p id="listsum">${listSum(L)}</p>`+listView(y,L);
   }
 
   const inp=(k,l,t='number')=>`<label>${l}<input type="${t}" data-dc="${k}" value="${esc(c[k])}" ${dis}></label>`;
@@ -178,7 +182,7 @@ document.addEventListener('click',async ev=>{
     else if(sec){DV.sec=sec;DV.ny=null;render()}
     else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(move){DV.move=move;render()}
-    else if(party){DV.edit={...filled(diary[party])};render()}
+    else if(party){DV.edit={...filled(drafts[party]||diary[party])};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
       ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';
