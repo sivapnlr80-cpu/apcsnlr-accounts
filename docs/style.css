@@ -107,3 +107,16 @@ button.danger{color:var(--out);border-color:var(--out)}
 .hbar{margin-bottom:10px}.hbar div{display:flex;justify-content:space-between;gap:8px}.hbar small{color:var(--mu);font-weight:400}.hbar p{margin:4px 0 0;height:8px;background:color-mix(in srgb,var(--mu) 16%,transparent);border-radius:4px}.hbar p i{display:block;height:100%;border-radius:4px}
 .meter{height:10px;border-radius:5px;background:color-mix(in srgb,var(--ac) 20%,transparent)}.meter i{display:block;height:100%;border-radius:5px;background:var(--ac)}
 @media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}.kpi .val{font-size:22px}.mcol small{font-size:9px}}
+input[data-slab]{width:100%;max-width:120px;min-width:0}
+@media(max-width:700px){input[data-slab]{width:58px;padding:6px}input[data-slab][data-col="0"]{width:74px}}
+.wish{text-align:center;margin:4px 0;color:#c2185b}.regview h3{text-align:center}
+table.reg{font-size:12px}.reg th,.reg td{border:1px solid var(--ln);padding:3px 4px;vertical-align:middle}.reg th{text-align:center;font-weight:700}.reg td{text-align:right}.reg td:nth-child(2),.reg .h td,.reg.cost td:first-child{text-align:left}.reg .b td,.reg .h td{font-weight:700}
+table.cost{width:auto;min-width:320px;margin:10px 0 0 auto}.regview .sign{display:flex;justify-content:space-between;margin-top:30px;font-weight:700}
+@media screen and (max-width:700px){.scroll table.reg{min-width:680px;width:100%}.reg td,.reg td:first-child{max-width:none;min-width:0}}
+@media print{#print table.reg{table-layout:fixed;font-size:9.5px}#print table.reg.cost{table-layout:auto;width:60%;margin-left:auto}#print .reg th{border:1px solid #000;padding:2px;overflow-wrap:anywhere}#print .reg td{border:1px solid #000;padding:2px 3px;overflow-wrap:anywhere}#print .reg tr{break-inside:avoid}#print .reg tbody td{height:20px}#print .wish{color:#000}}
+@media print{#print table.pg>thead{display:table-header-group}#print table.pg>*>tr>td{border:0;padding:0}#print table.pg>thead>tr>td{padding-bottom:6px}#print table.pg>tbody>tr{break-inside:auto}#print h3{break-after:avoid}}
+.stockbar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;background:var(--card);border:1px solid var(--ln);border-left:4px solid var(--ac);border-radius:10px;padding:10px 12px;margin-bottom:12px;position:sticky;top:56px;z-index:1}.stockbar small{color:var(--mu)}
+.list h3{text-align:center}.list input[data-qty]{width:58px;min-height:34px;padding:4px 6px;text-align:right}.list .reg td.act{white-space:nowrap;text-align:left}
+@media screen and (max-width:700px){.stockbar{top:0}.scroll.list table.reg{width:max-content;min-width:100%}.list .reg td:nth-child(2){min-width:130px;max-width:160px}}
+.list .reg{font-size:12px}.list input[data-qty]{width:44px;padding:4px}.list .reg th,.list .reg td{padding:3px}.list .reg td.act{white-space:normal;text-align:center;min-width:76px}.list .reg td.act button{margin:1px;padding:2px 6px}
+.list input[data-due]{width:66px;min-height:34px;padding:4px;text-align:right}.dtabs{overflow-x:auto;background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:4px}.dtabs button{border:0;background:none;white-space:nowrap}.dtabs button.on{background:var(--ac);color:var(--card);font-weight:700}

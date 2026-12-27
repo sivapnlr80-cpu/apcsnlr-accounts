@@ -1,0 +1,112 @@
+// Diary distribution register, laid out like the association's yearly Excel file.
+const REG={part:'all'};
+const dash=v=>num(v)?fmt(v):'-';
+const group=(list,key)=>list.reduce((m,r)=>((m[key(r)]=m[key(r)]||[]).push(r),m),{});
+const isStaff=r=>r.t==='member',isSoc=r=>r.t==='society',isExtra=r=>!isStaff(r)&&!isSoc(r);
+const cells=(tag,list)=>list.map(c=>`<${tag}${typeof c==='object'?` ${c.a}>${c.v}`:`>${c}`}</${tag}>`).join('');
+const tr=(list,cls='')=>`<tr class="${cls}">${cells('td',list)}</tr>`;
+const wide=(n,text,cls)=>`<tr class="${cls}"><td colspan="${n}">${text}</td></tr>`;
+const th=(text,attr='')=>({v:text,a:attr});
+const grid=(widths,head,body)=>`<table class="reg"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup><thead>${head.map(r=>`<tr>${cells('th',r)}</tr>`).join('')}</thead><tbody>${body}</tbody></table>`;
+const money3=a=>[sum(a,'arr'),sum(a,'due'),sum(a,'tot')].map(fmt);
+const counts=a=>['s','bg','po','bag'].map(f=>dash(sum(a,f)));
+
+function abstractPart(y,R,c){
+  const offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
+  const socs=Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>[`Societies in ${d} Division`,a]);
+  const extra=Object.entries(group(R.filter(isExtra),r=>r.t==='sale'||r.t==='free'?'Sale & Free':r.sub));
+  const lines=[...offices,...socs,...extra];
+  const row_=(n,name,a,cls)=>tr([n,esc(name),...money3(a),...counts(a),'','',fmt(sum(a,'rec')),fmt(sum(a,'bal'))],cls);
+  const have=[c.rs,c.rb,c.rp,c.rg].map(num),used=['s','bg','po','bag'].map(f=>sum(R,f));
+  const small=num(c.ps||c.rs),big=num(c.pb||c.rb),cs=num(c.cs),cb=num(c.cb),share=num(c.share),cost=small*cs+big*cb+share;
+  const paid=all().filter(e=>e.h==='diary_dues'&&e.d.startsWith(y+'-')),paidSum=paid.reduce((s,e)=>s+(e.s==='P'?1:-1)*amt(e),0);
+  const sumLine=(a,b,cls='')=>tr([a,{v:fmt(b),a:'class="n"'}],cls);
+  return `<h3>A B S T R A C T</h3>`+grid([5,23,9,9,9,6,5,6,5,5,6,8,8],
+    [[th('Sl. No.','rowspan="2"'),th('Name of the Office','rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('No. of Diaries despatched','colspan="2"'),th('Amount received Rs.','rowspan="2"'),th('Balance Rs.','rowspan="2"')],
+     ['Small','Big','Poster','Bag','Small','Big + Bag']],
+    lines.map(([n,a],i)=>row_(i+1,n,a)).join('')+row_('','TOTAL :-',R,'b')
+    +tr([th('DIARIES RECEIVED :-','colspan="5"'),...have.map(dash),'','','',''],'b')
+    +tr([th('BALANCE AVAILABLE :-','colspan="5"'),...have.map((v,i)=>fmt(v-used[i])),'','','',''],'b'))
+  +`<table class="reg cost"><tbody>${sumLine(`Small ${fmt(small)} @ Rs.${fmt(cs)}`,small*cs)}${sumLine(`Big ${fmt(big)} @ Rs.${fmt(cb)}`,big*cb)}${sumLine('APJAC / other share',share)}${sumLine('TOTAL :-',cost,'b')}${paid.map(e=>sumLine('Paid '+dmy(e.d),(e.s==='P'?1:-1)*amt(e))).join('')}${sumLine('Balance',cost-paidSum,'b')}</tbody></table>`+signs();
+}
+function divisionPart(y,div,list){
+  let body='';
+  for(const [sub,a] of Object.entries(group(list,r=>r.sub))){
+    body+=wide(11,`Name of the Sub-Division:- ${esc(sub.toUpperCase())}`,'h')
+      +a.map((r,i)=>tr([i+1,esc(r.n),fmt(r.arr),fmt(r.due),fmt(r.tot),...counts([r]),'',r.rec?fmt(r.rec):''])).join('')
+      +tr(['','Sub-Total :-',...money3(a),...counts(a),'',fmt(sum(a,'rec'))],'b');
+  }
+  return `<h3>Name of the Division :- ${esc(div.toUpperCase())}</h3>`+grid([5,27,9,9,9,5,5,6,5,12,8],
+    [[th('Sl. No.','rowspan="2"'),th('Name of the Society','rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Small','Big','Poster','Bag']],
+    body+tr(['','Grand Total :-',...money3(list),...counts(list),'',fmt(sum(list,'rec'))],'b'));
+}
+function officePart(y,office,a){
+  return `<h3>Name of the Office :- ${esc(office)}</h3>`+grid([5,27,8,8,8,7,6,6,16,9],
+    [[th('Sl. No.','rowspan="2"'),th('Name of the Member','rowspan="2"'),th('Amount subscription due (Rs.)','colspan="3"'),th('No. of Diaries','rowspan="2"'),th('No. of Poster','rowspan="2"'),th('No. of Bags','rowspan="2"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Upto '+(y-1),y,'Total']],
+    a.map((r,i)=>tr([i+1,esc(r.n),dash(r.arr),dash(r.due),dash(r.tot),dash(num(r.s)+num(r.bg)),dash(r.po),dash(r.bag),'',r.rec?fmt(r.rec):''])).join('')
+    +tr(['','Sub-Total :-',...money3(a),dash(sum(a,'s')+sum(a,'bg')),dash(sum(a,'po')),dash(sum(a,'bag')),'',fmt(sum(a,'rec'))],'b'));
+}
+function salePart(y,list){
+  return '<h3>SALABLE &amp; OTHER FREE DISTRIBUTION</h3>'+grid([6,34,9,7,7,7,10,10,10],
+    [[th('Sl. No.','rowspan="2"'),th('Name of the Person','rowspan="2"'),th('Sale / Free','rowspan="2"'),th('No. of Diaries issued','colspan="3"'),th('Diary Price Rs.','rowspan="2"'),th('Amount received Rs.','rowspan="2"'),th('Balance Rs.','rowspan="2"')],['Small','Big','Bag']],
+    list.map((r,i)=>tr([i+1,esc(r.n),r.t==='sale'?'Sale':r.t==='free'?'Free':esc(r.sub),dash(r.s),dash(r.bg),dash(r.bag),fmt(r.tot),fmt(r.rec),fmt(r.bal)])).join('')
+    +tr(['','TOTAL :-','',dash(sum(list,'s')),dash(sum(list,'bg')),dash(sum(list,'bag')),fmt(sum(list,'tot')),fmt(sum(list,'rec')),fmt(sum(list,'bal'))],'b'));
+}
+// [key, menu label, pages]
+function registerParts(y){
+  const R=rows_(y),extra=R.filter(isExtra),offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
+  return [['abstract','Abstract',[abstractPart(y,R,dcfg(y))]],
+    ...Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>['div:'+d,d+' Division societies',[divisionPart(y,d,a)]]),
+    ...(offices.length?[['off','Offices & members',[offices.map(([o,a])=>officePart(y,o,a)).join('')]]]:[]),
+    ...(extra.length?[['sale','Sale & Free',[salePart(y,extra)]]]:[])];
+}
+function registerPages(y){
+  const parts=registerParts(y);
+  if(!parts.some(p=>p[0]===REG.part)) REG.part='all';
+  return {parts,wish:`<h4 class="wish">WISH YOU A HAPPY NEW YEAR - ${y}</h4>`,pages:parts.filter(p=>REG.part==='all'||p[0]===REG.part).flatMap(p=>p[2])};
+}
+function registerView(y){
+  if(!parties(y).length) return `<div class="card">No list for ${y} yet. Create it in Stock &amp; Rates.</div>`;
+  const {parts,wish,pages}=registerPages(y);
+  return `<div class="row"><label>Show<select data-regpart><option value="all">Full book</option>${parts.map(p=>`<option value="${esc(p[0])}" ${p[0]===REG.part?'selected':''}>${esc(p[1])}</option>`).join('')}</select></label><button type="button" class="pri" data-reg="pdf">Download PDF</button></div>${pages.map(p=>`<div class="card scroll regview">${wish}${p}</div>`).join('')}`;
+}
+document.addEventListener('change',ev=>{if(ev.target.matches('[data-regpart]')){REG.part=ev.target.value;ev.target.blur();render()}});
+document.addEventListener('click',ev=>{
+  if(!ev.target.closest('[data-reg]')) return;
+  const head=document.querySelector('header').outerHTML;
+  const {wish,pages}=registerPages(DV.year);
+  // The letterhead sits in a table head so the browser repeats it on every printed page.
+  printHtml(pages.map(p=>`<section class="page"><table class="pg"><thead><tr><td>${head}${wish}</td></tr></thead><tbody><tr><td>${p}</td></tr></tbody></table></section>`).join(''),`APCSNLR_diary_${DV.year}`,'@page{size:A4 portrait;margin:8mm}body>header{display:none!important}');
+});
+
+// Societies & Members: the register layout on screen, with distribution, edit and delete in place.
+const stockLeft=(y,R)=>{const c=dcfg(y);return [['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),num(c[a])-sum(R,b)])};
+const stockStrip=y=>`<b>${y} stock left</b>${stockLeft(y,rows_(y)).map(([n,have,left])=>`<span>${n} <b class="${left<0?'out':''}">${fmt(left)}</b><small> / ${fmt(have)}</small></span>`).join('')}`;
+function listView(y,L){
+  const qty=r=>['s','bg','po','bag'].map((k,i)=>canWrite?`<input type="number" min="0" step="1" data-qty="${esc(r.id)}" data-k="${k}" value="${num(r[k])}" aria-label="${['Small','Big','Poster','Bag'][i]} for ${esc(r.n)}">`:dash(r[k]));
+  const act=r=>canWrite?`<button type="button" data-collect="${esc(r.id)}">Collect</button> <button type="button" data-party="${esc(r.id)}" aria-label="Edit">✎</button> <button type="button" data-delstaff="${esc(r.id)}" class="danger" aria-label="Delete">✕</button>`:'';
+  const total=(label,a,cls='b')=>tr(['',label,...money3(a),...counts(a),fmt(sum(a,'rec')),fmt(sum(a,'bal')),''],cls);
+  const line=(r,i)=>tr([i+1,esc(r.n),fmt(r.arr),canWrite&&!isExtra(r)?`<input type="number" min="0" step="100" data-due="${esc(r.id)}" value="${num(r.due)}" aria-label="Diary due for ${esc(r.n)}">`:fmt(r.due),fmt(r.tot),...qty(r),fmt(r.rec),fmt(r.bal),{v:act(r),a:'class="act"'}]);
+  const head=name=>[[th('Sl. No.','rowspan="2"'),th(name,'rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('Amount received Rs.','rowspan="2"'),th('Balance Rs.','rowspan="2"'),th('','rowspan="2"')],['Small','Big','Poster','Bag']];
+  const box=(title,name,body)=>`<div class="card scroll list"><h3>${title}</h3><table class="reg"><thead>${head(name).map(h=>`<tr>${cells('th',h)}</tr>`).join('')}</thead><tbody>${body}</tbody></table></div>`;
+  const socs=Object.entries(group(L.filter(isSoc),r=>r.div)).map(([d,a])=>box(`Name of the Division :- ${esc(d.toUpperCase())}`,'Name of the Society',
+    Object.entries(group(a,r=>r.sub)).map(([s,b])=>wide(12,`Name of the Sub-Division:- ${esc(s.toUpperCase())}`,'h')+b.map(line).join('')+total('Sub-Total :-',b)).join('')+total('Grand Total :-',a)));
+  const offices=Object.entries(group(L.filter(isStaff),r=>r.sub)).map(([o,a])=>box(`Name of the Office :- ${esc(o)}`,'Name of the Member',a.map(line).join('')+total('Sub-Total :-',a)));
+  const extra=L.filter(isExtra);
+  return `<div class="stockbar" id="stockstrip">${stockStrip(y)}</div>${socs.join('')}${offices.join('')}${extra.length?box('Sale, Free &amp; Others','Name',extra.map(line).join('')+total('TOTAL :-',extra)):''}${L.length?'':'<div class="card">Nothing to show.</div>'}`;
+}
+// Distributing from the list: save the row at once, keep the cursor where it is.
+document.addEventListener('change',async ev=>{
+  const {qty,k}=ev.target.dataset;
+  if(!qty||!diary[qty]) return;
+  const old=diary[qty],v=Math.max(0,Math.floor(num(ev.target.value))),r={...old,[k]:v};
+  ev.target.value=v;diary[qty]=r;
+  const strip=()=>{if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
+  strip();
+  try{
+    await saveParties([r]);
+    const short=stockLeft(r.y,rows_(r.y)).filter(x=>x[2]<0).map(x=>x[0]);
+    toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
+    refresh();
+  }catch(e){diary[qty]=old;ev.target.value=num(old[k]);strip();fail(e)}
+});
