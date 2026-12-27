@@ -16,7 +16,7 @@ const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-0
 const amt=e=>num(e.c)+num(e.b);
 
 let canWrite=false,isAdmin=false,isGuest=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[];
-let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
+let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
 const hname=k=>(heads()[k]||[k])[0];
@@ -35,6 +35,8 @@ function balances(to){
 }
 const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e.h);if(ty==='income'||ty==='expense')r[e.h]=(r[e.h]||0)+((e.s==='R')===(ty==='income')?1:-1)*amt(e)}return r};
 
+const dayBefore=d=>{const p=new Date(d);p.setDate(p.getDate()-1);return iso(p)};
+const openingCapital=()=>num(cfg.open.cash)+Object.keys(heads()).reduce((s,k)=>s+(['bank','asset'].includes(htype(k))?1:htype(k)==='liability'?-1:0)*num(cfg.open[k]),0);
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
 const allowed=v=>isGuest?['home','diary','rp','trial'].includes(v):canWrite||!['add','daybook','heads'].includes(v);
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
@@ -44,7 +46,7 @@ const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" dat
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 const when=t=>t?new Date(+t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'-';
-let sheet=[],days=[];
+let sheet=[],days=[],ledgers=[];
 function ledgerData(h){
   const cash=h==='cash',debit=cash||['bank','asset','expense'].includes(htype(h));
   const prev=new Date(ui.from);prev.setDate(prev.getDate()-1);
@@ -101,11 +103,13 @@ daybook(){
   return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
 },
 ledger(){
-  const h=ui.head,data=ledgerData(h);
-  sheet=ledgerSheet(h,data);
+  const h=ui.head;
   const active=new Set(between(ui.from,ui.to).map(e=>e.h)),list=['cash',...Object.keys(heads()).filter(k=>active.has(k)||num(cfg.open[k]))];
   const picks=`<details class="card pick" ${ui.pickOpen?'open':''}><summary>Bulk download (${list.filter(k=>ui.pick.has(k)).length} selected)</summary><label><input type="checkbox" data-pick="*" ${list.every(k=>ui.pick.has(k))?'checked':''}> <b>Select all</b></label><div class="grid">${list.map(k=>`<label><input type="checkbox" data-pick="${esc(k)}" ${ui.pick.has(k)?'checked':''}> ${esc(k==='cash'?'Cash Book':hname(k))}</label>`).join('')}</div><div class="row"><button data-act="bulkxlsx">Download selected (Excel)</button><button data-act="bulkpdf">Download selected (PDF)</button></div></details>`;
-  return `<div class="row"><label>Head<select data-ui="head"><option value="cash" ${h==='cash'?'selected':''}>Cash Book</option>${headOpts(h,Object.keys(TYPES))}</select></label></div>`+range()+picks+`<div class="card">${table(['Date','Particulars','Receipt','Payment','Balance'],data.map(r=>[r[0],esc(r[1]),r[2]===''?'':fmt(r[2]),r[3]===''?'':fmt(r[3]),fmt(r[4])]),[2,3,4])}</div>`;
+  const lname=k=>k==='cash'?'Cash Book':hname(k),shown=h==='all'?list:[h];
+  ledgers=shown.map(k=>ledgerSheet(k));sheet=ledgers[0];
+  const card=(sh,k)=>`<div class="card">${h==='all'?`<h3>${esc(lname(k))}</h3>`:''}${table(['Date','Particulars','Receipt','Payment','Balance'],sh.slice(2).map(r=>[r[0],esc(r[1]),r[2]===''?'':fmt(r[2]),r[3]===''?'':fmt(r[3]),fmt(r[4])]),[2,3,4])}</div>`;
+  return `<div class="row"><label>Head<select data-ui="head"><option value="all" ${h==='all'?'selected':''}>All</option><option value="cash" ${h==='cash'?'selected':''}>Cash Book</option>${headOpts(h,Object.keys(TYPES))}</select></label></div>`+range()+picks+ledgers.map((sh,i)=>card(sh,shown[i])).join('');
 },
 rp(){
   const es=between(ui.from,ui.to);
@@ -134,47 +138,59 @@ pl(){
   return range()+`<div class="two">${tbl('Expenditure',E,te)}${tbl('Income',I,ti)}</div><div class="card big ${s>=0?'in':'out'}">${s>=0?'Surplus':'Deficit'} ₹${fmt(Math.abs(s))}</div>`;
 },
 bs(){
-  const b=balances(ui.to),of=t=>Object.keys(heads()).filter(k=>t.includes(htype(k))&&b[k]).map(k=>[hname(k),b[k]]);
-  const A=[['Cash in hand',cashAt(ui.to,true)],...of(['bank','asset'])];
-  const openCap=num(cfg.open.cash)+Object.keys(heads()).reduce((s,k)=>s+(['bank','asset'].includes(htype(k))?1:htype(k)==='liability'?-1:0)*num(cfg.open[k]),0);
-  const sur=Object.keys(heads()).reduce((s,k)=>s+(htype(k)==='income'?1:htype(k)==='expense'?-1:0)*(b[k]||0),0);
-  const L=[['Capital Fund (opening)',openCap],['Surplus / (Deficit) to date',sur],...of(['liability'])];
-  const ta=A.reduce((s,x)=>s+x[1],0),tl=L.reduce((s,x)=>s+x[1],0);
-  sheet=[['Balance Sheet as on',dmy(ui.to)],['Liabilities','Amount'],...L,['Total',tl],[],['Assets','Amount'],...A,['Total',ta]];
-  const tbl=(n,a,t)=>`<div class="card">${table([n,'₹'],[...a.map(x=>[esc(x[0]),fmt(x[1])]),row(['Total',fmt(t)],'t')],[1])}</div>`;
-  const neg=A.some(x=>x[1]<0)||L.slice(2).some(x=>x[1]<0);
-  return range(1)+(neg?'<p class="out">Some balances are negative: enter bank / FD / creditor opening balances in “Heads & Opening”.</p>':'')+(Math.abs(ta-tl)>.5?`<p class="out">Difference ₹${fmt(ta-tl)}: a bank entry has no matching pair.</p>`:'')+`<div class="two">${tbl('Liabilities',L,tl)}${tbl('Assets',A,ta)}</div>`;
+  const H=Object.keys(heads()),openCap=openingCapital();
+  const at=(b,cash)=>({A:[['cash','Cash in hand',cash],...H.filter(k=>['bank','asset'].includes(htype(k))).map(k=>[k,hname(k),b[k]||0])],
+    L:[['cap','Capital Fund (opening)',openCap],['sur','Surplus / (Deficit) to date',H.reduce((s,k)=>s+(htype(k)==='income'?1:htype(k)==='expense'?-1:0)*(b[k]||0),0)],...H.filter(k=>htype(k)==='liability').map(k=>[k,hname(k),b[k]||0])]});
+  const O=at(balances(dayBefore(ui.from)),cashAt(ui.from)),C=at(balances(ui.to),cashAt(ui.to,true));
+  const side=k=>C[k].map((x,i)=>[x[0],x[1],O[k][i][2],x[2]]).filter(x=>['cash','cap','sur'].includes(x[0])||x[2]||x[3]).map(x=>x.slice(1));
+  const A=side('A'),L=side('L'),total=(list,i)=>list.reduce((s,x)=>s+x[i],0),ta=total(A,2),tl=total(L,2),oa=total(A,1),ol=total(L,1);
+  const cols=[`Opening ${dmy(ui.from)}`,`Closing ${dmy(ui.to)}`];
+  sheet=[['Balance Sheet from',dmy(ui.from),'to',dmy(ui.to)],['Liabilities',...cols],...L,['Total',ol,tl],[],['Assets',...cols],...A,['Total',oa,ta]];
+  const tbl=(n,a,o,c)=>`<div class="card">${table([n,...cols.map(t=>t+' ₹')],[...a.map(x=>[esc(x[0]),fmt(x[1]),fmt(x[2])]),row(['Total',fmt(o),fmt(c)],'t')],[1,2])}</div>`;
+  const neg=A.some(x=>x[2]<0)||L.slice(2).some(x=>x[2]<0);
+  return range()+(neg?'<p class="out">Some balances are negative: enter bank / FD / creditor opening balances in “Heads & Opening”.</p>':'')+(Math.abs(ta-tl)>.5?`<p class="out">Difference ₹${fmt(ta-tl)}: a bank entry has no matching pair.</p>`:'')+`<div class="two">${tbl('Liabilities',L,ol,tl)}${tbl('Assets',A,oa,ta)}</div>`;
 },
 trial(){
-  const b=balances(ui.to),H=Object.keys(heads());
-  const openCap=num(cfg.open.cash)+H.reduce((s,k)=>s+(['bank','asset'].includes(htype(k))?1:htype(k)==='liability'?-1:0)*num(cfg.open[k]),0);
-  const items=[['Cash in hand',cashAt(ui.to,true),true],...H.filter(k=>b[k]).map(k=>[hname(k),b[k],['bank','asset','expense'].includes(htype(k))]),['Capital Fund',openCap,false]];
-  const rows=items.map(([n,v,d])=>[n,(v>=0)===d?Math.abs(v):0,(v>=0)!==d?Math.abs(v):0]);
-  const T=[1,2].map(i=>rows.reduce((s,r)=>s+r[i],0));
-  sheet=[['Trial Balance as on',dmy(ui.to)],['Ledger','Debit','Credit'],...rows,['Total',...T]];
-  return range(1)+`<div class="card">${table(['Ledger','Debit ₹','Credit ₹'],[...rows.map(r=>[esc(r[0]),r[1]?fmt(r[1]):'',r[2]?fmt(r[2]):'']),row(['Total',...T.map(fmt)],'t')],[1,2])}</div>`;
+  const H=Object.keys(heads()),b0=balances(dayBefore(ui.from)),b1=balances(ui.to),openCap=openingCapital();
+  const split=(v,debit)=>[(v>=0)===debit?Math.abs(v):0,(v>=0)!==debit?Math.abs(v):0];
+  const rows=[['Cash in hand',...split(cashAt(ui.from),true),...split(cashAt(ui.to,true),true)],
+    ...H.filter(k=>b0[k]||b1[k]).map(k=>{const d=['bank','asset','expense'].includes(htype(k));return[hname(k),...split(b0[k]||0,d),...split(b1[k]||0,d)]}),
+    ['Capital Fund',...split(openCap,false),...split(openCap,false)]];
+  const T=[1,2,3,4].map(i=>rows.reduce((s,r)=>s+r[i],0));
+  const cols=['Opening Dr','Opening Cr','Closing Dr','Closing Cr'];
+  sheet=[['Trial Balance from',dmy(ui.from),'to',dmy(ui.to)],['Ledger',...cols],...rows,['Total',...T]];
+  const show=v=>v?fmt(v):'';
+  return range()+`<div class="card">${table(['Ledger',...cols.map(t=>t+' ₹')],[...rows.map(r=>[esc(r[0]),...r.slice(1).map(show)]),row(['Total',...T.map(fmt)],'t')],[1,2,3,4])}</div>`;
 },
 heads(){
   const dis=isAdmin?'':'disabled';
-  return `<div class="card"><h3>Opening balances (before first entry)</h3>${table(['Ledger','Type','Opening ₹'],[['cash',['Cash in hand','asset']],...Object.entries(heads()).filter(([,v])=>['bank','asset','liability'].includes(v[1]))].map(([k,v])=>[esc(v[0]),TYPES[v[1]],`<input type="number" step="0.01" data-open="${esc(k)}" value="${num(cfg.open[k])}" ${dis}>`]))}</div>
-  <form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><button class="pri" ${dis}>Add</button></div></form>
-  <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}<p><button data-act="backup">Download full backup</button></p></div>
-  <div class="card"><h3>Books & security</h3><p class="mu">Signed in: ${esc(me)}. </p>
+  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`]]:[])];
+  if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
+  const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
+  const panes={
+  open:()=>`<div class="card"><h3>Opening balances (before first entry)</h3>${table(['Ledger','Type','Opening ₹'],[['cash',['Cash in hand','asset']],...Object.entries(heads()).filter(([,v])=>['bank','asset','liability'].includes(v[1]))].map(([k,v])=>[esc(v[0]),TYPES[v[1]],`<input type="number" step="0.01" data-open="${esc(k)}" value="${num(cfg.open[k])}" ${dis}>`]))}</div>`,
+  heads:()=>`<form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><button class="pri" ${dis}>Add</button></div></form>
+  <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}</div>`,
+  books:()=>`<div class="card"><h3>Books & security</h3><p><button data-act="backup">Download full backup</button></p><p class="mu">Signed in: ${esc(me)}. </p>
   <div class="row"><label>Lock entries up to<input type="date" id="lock" value="${esc(cfg.lock)}" ${dis}></label></div>
-  ${isAdmin?`<form id="pinf" class="row"><label>Passphrase for entry and changes (${cfg.pinset?'ON':'OFF'}, 8+ characters)<input type="password" id="pin" autocomplete="new-password" minlength="8" required></label><button class="pri">${cfg.pinset?'Change':'Set'}</button></form>`:''}
+  ${isAdmin?`<form id="pinf" class="row">${cfg.pinset?'<label>Previous passphrase<input type="password" id="oldpin" autocomplete="off" required></label>':''}<label>${cfg.pinset?'New passphrase':'Passphrase'} for entry and changes (${cfg.pinset?'ON':'OFF'}, 8+ characters)<input type="password" id="pin" autocomplete="new-password" minlength="8" required></label><button class="pri">${cfg.pinset?'Change':'Set'}</button></form>`:''}
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
-  ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>${isAdmin?`
-  <div class="card"><h3>Login log (last 200)</h3>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>
-  <form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
-  ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`:''}`;
+  ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
+  log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
+  users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
+  ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
+  return pick+panes[ui.sec]();
 }};
 
+// The Day Book keeps its own dates, today until changed; the reports keep the financial year.
+let otherRange={from:today,to:today},onBook=false;
 function render(){
   if(!ready) return;
   $('who').textContent='You are logged in as '+me;
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:isGuest?`<a class="off" aria-disabled="true">${VIEWS[k]}</a>`:'';
   $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
+  if((v==='daybook')!==onBook){const keepRange={from:ui.from,to:ui.to};Object.assign(ui,otherRange);otherRange=keepRange;onBook=!onBook}
   $('main').innerHTML=V[v]();
 }
 // Typed or picked but not yet saved: the field no longer matches what the page was drawn with.
@@ -282,6 +298,10 @@ document.addEventListener('click',async ev=>{
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
     try{await api('user',{email:t.dataset.udel,role:''});await reload();toast('User removed');render()}catch(err){fail(err)}
   }
+  else if(t.dataset.act==='clearlog'){
+    if(!confirm('Clear the whole login log? This cannot be undone.')) return;
+    try{await api('clearlog');logins=[];await reload();toast('Login log cleared');render()}catch(err){fail(err)}
+  }
   else if(t.dataset.act==='decrypt'){
     if(!confirm('Turn off encryption? All data will be readable in the Google Sheet. It cannot be turned on again once there are entries.')) return;
     try{
@@ -300,6 +320,11 @@ document.addEventListener('click',async ev=>{
     if(t.dataset.act==='bulkpdf') exportLedgersPdf(sheets,name);
     else excel().then(()=>exportLedgersXlsx(sheets,name+'.xlsx')).catch(fail);
   }
+  else if(view()==='ledger'&&ui.head==='all'&&(t.dataset.act==='xlsx'||t.dataset.act==='pdf')){
+    const name=`APCSNLR_ledgers_${ui.from}_${ui.to}`;
+    if(t.dataset.act==='pdf') exportLedgersPdf(ledgers,name);
+    else excel().then(()=>exportLedgersXlsx(ledgers,name+'.xlsx')).catch(fail);
+  }
   else if(t.dataset.act==='xlsx'){
     excel().then(()=>(view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`))).catch(fail);
   }
@@ -317,7 +342,7 @@ document.addEventListener('submit',async ev=>{
     }else if(id==='adduser'){
       await api('user',{email:$('um').value,role:$('ur').value});await reload();toast('User saved');render();
     }else if(id==='pinf'){
-      await api('pin',{pin:$('pin').value});editPass='';cfg.pinset=true;toast('Passphrase saved');render();
+      await api('pin',{pin:$('pin').value,old:$('oldpin')?.value});editPass='';cfg.pinset=true;toast('Passphrase saved');render();
     }else if(id==='encf'){
       const salt=b64(crypto.getRandomValues(new Uint8Array(16))),k=await derive($('pass').value,salt);
       await setCfg({enc:{salt,check:await seal('ok',k)}});key=k;toast('Encryption is on');render();
@@ -458,7 +483,7 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt'].includes(action);
+  const writes=['save','diary','config','user','pin','decrypt','clearlog'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes) toast('Saving…',true);

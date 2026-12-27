@@ -13,6 +13,22 @@ const rows_=y=>{
   return parties(y).map(r=>{const rec=num(r.rc)+(got[r.id]||0),tot=num(r.arr)+num(r.due),bal=tot-rec,obal=Math.max(0,num(r.arr)-(old[r.id]||0)-num(r.rc));return{...r,tot,rec,bal,obal,nbal:bal-obal}});
 };
 const sum=(a,k)=>a.reduce((s,r)=>s+num(r[k]),0);
+const stockOf=(y,R=rows_(y))=>{const c=dcfg(y);return[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)])};
+// Who got what from that year's stock; the last three rows are the totals.
+function issuedOf(y,R=rows_(y)){
+  const ITEMS=['s','bg','po','bag'],stock=stockOf(y,R);
+  const by=[['Societies','society'],['Members','member'],['Sale','sale'],['Free','free'],['Others','other']].map(([n,t])=>[n,...ITEMS.map(f=>sum(R.filter(r=>r.t===t),f))]);
+  return[...by,['Total issued',...ITEMS.map(f=>sum(R,f))],['Received from State',...stock.map(s=>s[1])],['Stock left',...stock.map(s=>s[3])]];
+}
+const issuedTable=issued=>table(['Issued to','Small','Big','Poster','Bag'],issued.map((l,i)=>row([l[0],...l.slice(1).map(fmt)],i===issued.length-3||i===issued.length-1?'t':'')),[1,2,3,4]);
+const stockTiles=(y,stock)=>`<div class="grid">${stock.map(s=>`<div><div class="mu">${s[0]}</div><div class="big ${s[3]<0?'out':''}">${fmt(s[3])}</div><div class="mu">of ${fmt(s[1])}</div></div>`).join('')}</div>`;
+// Dashboard: the newest diary year that has a list or stock entered.
+function stockCard(){
+  const years=[...Object.values(diary).filter(r=>!r.x).map(r=>num(r.y)),...Object.entries(cfg.diary||{}).filter(([,c])=>['rs','rb','rp','rg'].some(k=>num(c[k]))).map(([y])=>+y)].filter(Boolean);
+  if(!years.length) return '';
+  const y=Math.max(...years),R=rows_(y);
+  return `<div class="card"><h3>Diary ${y}: stock abstract</h3><p class="mu">Stock left</p>${stockTiles(y,stockOf(y,R))}${issuedTable(issuedOf(y,R))}</div>`;
+}
 // Old = arrears, New = this year's due, for the latest diary list.
 function diaryCard(){
   const years=Object.values(diary).filter(r=>!r.x&&(r.t==='society'||r.t==='member')).map(r=>num(r.y));
@@ -74,7 +90,7 @@ V.diary=function(){
   const years=[...new Set([y,+today.slice(0,4),+today.slice(0,4)+1,...Object.values(diary).map(r=>r.y)])].sort();
   const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
   <div class="seg dtabs">${[['abstract','📊 Abstract'],['list','🏘️ Societies & Members'],['offices','🏢 Offices & Employees'],['setup','📦 Stock & Rates'],['register','🖨️ View / PDF']].filter(([k])=>canWrite||k==='abstract'||k==='register').map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`;
-  const stock=[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)]);
+  const stock=stockOf(y,R);
 
   if(DV.tab==='abstract'){
     const g={};for(const r of R)(g[r.div+'|'+r.sub]=g[r.div+'|'+r.sub]||[]).push(r);
@@ -87,12 +103,10 @@ V.diary=function(){
     const paid=all().filter(e=>e.h==='diary_dues'&&e.d.startsWith(y+'-')).reduce((s,e)=>s+(e.s==='P'?1:-1)*amt(e),0);
     const cost=num(c.ps||c.rs)*num(c.cs)+num(c.pb||c.rb)*num(c.cb)+num(c.share);
     sheet=[[`Diary ${y} Abstract`],['Division','Office / Sub-division',...HEAD_],...lines.map(l=>l.slice(0,11)),[],['Item','Received from State','Issued','Balance'],...stock,[],['Cost payable to State',cost],['Paid (cash book)',paid],['Balance to pay',cost-paid]];
-    const got=t=>R.filter(r=>r.t===t),ITEMS=['s','bg','po','bag'];
-    const by=[['Societies','society'],['Members','member'],['Sale','sale'],['Free','free'],['Others','other']].map(([n,t])=>[n,...ITEMS.map(f=>sum(got(t),f))]);
-    const issued=[...by,['Total issued',...ITEMS.map(f=>sum(R,f))],['Received from State',...stock.map(s=>s[1])],['Stock left',...stock.map(s=>s[3])]];
+    const issued=issuedOf(y,R);
     sheet.push([],['Issued to','Small','Big','Poster','Bag'],...issued);
-    const left=`<div class="card"><h3>${y}: stock left</h3><div class="grid">${stock.map(s=>`<div><div class="mu">${s[0]}</div><div class="big ${s[3]<0?'out':''}">${fmt(s[3])}</div><div class="mu">of ${fmt(s[1])}</div></div>`).join('')}</div></div>
-    <div class="card"><h3>Distribution</h3>${table(['Issued to','Small','Big','Poster','Bag'],issued.map((l,i)=>row([l[0],...l.slice(1).map(fmt)],i===by.length||i===issued.length-1?'t':'')),[1,2,3,4])}</div>`;
+    const left=`<div class="card"><h3>${y}: stock left</h3>${stockTiles(y,stock)}</div>
+    <div class="card"><h3>Distribution</h3>${issuedTable(issued)}</div>`;
     return bar+left+`<div class="two"><div class="card"><h3>Stock</h3>${table(['Item','From State','Issued','Balance'],stock.map(s=>[s[0],s[1],s[2],`<span class="${s[3]<0?'out':''}">${s[3]}</span>`]),[1,2,3])}</div>
     <div class="card"><h3>State payment</h3>${table(['','₹'],[['Cost (small, big, APJAC share)',fmt(cost)],['Paid (from cash book)',fmt(paid)],row(['Balance',fmt(cost-paid)],'t')],[1])}</div></div>
     <div class="row"><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div><div class="card">${table(['Division','Office / Sub-division',...HEAD_],lines.map(l=>row([esc(l[0]),esc(l[1]),...l.slice(2,11).map(fmt)],l[11]?'t':'')),[2,3,4,5,6,7,8,9,10])}</div>`;

@@ -32,6 +32,7 @@ function doPost(ev) {
     if (role === 'guest') return reply({ error: 'Not allowed' });
     const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
     if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
+    if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -45,6 +46,7 @@ function doPost(ev) {
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
       else if (req.action === 'pin' && role === 'admin') savePin(req.pin, email);
       else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
+      else if (req.action === 'clearlog' && role === 'admin') clearLogins(email);
       else return reply({ error: 'Not allowed' });
       SpreadsheetApp.flush();
     } finally {
@@ -98,6 +100,14 @@ function endLogin(sid) {
     sh.getRange(i + 1, 4, 1, 1).setValues([[Date.now()]]);
     return;
   }
+}
+
+function clearLogins(email) {
+  const sh = logins();
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  sh.getRange(2, 1, n, 4).clearContent();
+  audit(email, 'clearlog', 'login log cleared (' + n + ' rows)');
 }
 
 function readLogins() {

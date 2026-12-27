@@ -22,7 +22,7 @@ function abstractPart(y,R,c,edit){
   const lines=[...offices,...socs,...extra];
   const desp=despNow(y),names=lines.map(l=>l[0]),show=v=>num(v)?fmt(v):'';
   const box=(name,i)=>edit?`<input type="number" min="0" step="1" data-dl="${esc(name)}" data-di="${i}" value="${num((desp[name]||[])[i])||''}" aria-label="${i?'Big + Bag':'Small'} despatched, ${esc(name)}">`:show((desp[name]||[])[i]);
-  const totals=[0,1].map(i=>({v:show(despTotal(y,i,names)),a:`id="desp${i}" class="n"`}));
+  const totals=[0,1].map(i=>({v:show(despTotal(y,i,names)),a:`id="desp${i}"`}));
   const row_=(n,name,a,d,cls)=>tr([n,esc(name),...money3(a),...counts(a),...d,fmt(sum(a,'rec')),fmt(sum(a,'bal'))],cls);
   const have=[c.rs,c.rb,c.rp,c.rg].map(num),used=['s','bg','po','bag'].map(f=>sum(R,f));
   const small=num(c.ps||c.rs),big=num(c.pb||c.rb),cs=num(c.cs),cb=num(c.cb),share=num(c.share),cost=small*cs+big*cb+share;
