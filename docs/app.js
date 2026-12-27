@@ -155,6 +155,7 @@ heads(){
   <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}<p><button data-act="backup">Download full backup</button></p></div>
   <div class="card"><h3>Books & security</h3><p class="mu">Signed in: ${esc(me)}. </p>
   <div class="row"><label>Lock entries up to<input type="date" id="lock" value="${esc(cfg.lock)}" ${dis}></label></div>
+  ${isAdmin?`<form id="pinf" class="row"><label>Passphrase for entry and changes (${cfg.pinset?'ON':'OFF'}, 8+ characters)<input type="password" id="pin" autocomplete="new-password" minlength="8" required></label><button class="pri">${cfg.pinset?'Change':'Set'}</button></form>`:''}
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>${isAdmin?`
   <form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
@@ -292,6 +293,8 @@ document.addEventListener('submit',async ev=>{
       key=await checkPass($('pw').value);lastPass=$('pw').value;await load();
     }else if(id==='adduser'){
       await api('user',{email:$('um').value,role:$('ur').value});await load();toast('User saved');render();
+    }else if(id==='pinf'){
+      await api('pin',{pin:$('pin').value});editPass='';cfg.pinset=true;toast('Passphrase saved');render();
     }else if(id==='encf'){
       const salt=b64(crypto.getRandomValues(new Uint8Array(16))),k=await derive($('pass').value,salt);
       await setCfg({enc:{salt,check:await seal('ok',k)}});key=k;toast('Encryption is on');render();
@@ -403,11 +406,24 @@ function unlockForm(){
 }
 
 let token=sessionStorage.getItem('t')||'',idle;
+let editPass='';
+const askPass=()=>new Promise((ok,no)=>{
+  const d=document.createElement('dialog');d.className='card';
+  d.innerHTML='<label>Passphrase<input type="password" autocomplete="off"></label><div class="row"><button type="button" class="pri">OK</button><button type="button">Cancel</button></div>';
+  document.body.append(d);
+  const i=d.querySelector('input'),[yes,cancel]=d.querySelectorAll('button');
+  const done=v=>{d.close();d.remove();v?ok(v):no(Error('passphrase needed'))};
+  yes.onclick=()=>done(i.value);cancel.onclick=()=>done('');
+  i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done(i.value)}};
+  d.oncancel=e=>{e.preventDefault();done('')};
+  d.showModal();
+});
 async function api(action,body={}){
+  if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action,...(device?{device}:{token}),...body})});
   const j=await res.json();
   if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout();throw Error('sign in again')}
-  if(j.error) throw Error(j.error);
+  if(j.error){if(j.error==='Wrong passphrase')editPass='';throw Error(j.error)}
   return j;
 }
 async function setCfg(patch){await api('config',{config:patch});Object.assign(cfg,patch)}

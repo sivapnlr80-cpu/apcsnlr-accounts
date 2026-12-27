@@ -77,3 +77,4 @@ header{flex-wrap:nowrap;padding:0 0 6px}header div{order:0;flex:1}header img{hei
 @media print{#print .page+.page{break-before:page}#print .day{table-layout:fixed;font-size:10px}#print .day tr,#print .dayend{break-inside:avoid}#print .day td{overflow-wrap:anywhere}#print .end{text-align:center;font-weight:700}}
 header img{cursor:pointer}
 button.off{opacity:.4}
+dialog.card{margin:auto;border:1px solid var(--ln);min-width:260px}dialog::backdrop{background:#0008}

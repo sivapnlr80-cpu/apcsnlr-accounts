@@ -25,6 +25,8 @@ function doPost(ev) {
       return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer' || role === 'guest'), users: role === 'admin' ? readUsers() : [] });
     }
     if (role === 'guest') return reply({ error: 'Not allowed' });
+    const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
+    if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -36,6 +38,7 @@ function doPost(ev) {
       else if (req.action === 'diary' && role !== 'viewer') saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
+      else if (req.action === 'pin' && role === 'admin') savePin(req.pin, email);
       else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
       else return reply({ error: 'Not allowed' });
       SpreadsheetApp.flush();
@@ -156,7 +159,32 @@ function decrypt(req, email) {
 function getConfig() {
   const out = {};
   sheet('Config').getDataRange().getValues().slice(1).forEach((r) => (out[r[0]] = JSON.parse(r[1])));
+  out.pinset = !!out.pin;
+  delete out.pin;
   return out;
+}
+
+function pinRow() {
+  return sheet('Config').getDataRange().getValues().map((r) => r[0]).indexOf('pin');
+}
+
+// Second check before changing books; only a salted hash is stored.
+function pinOk(pass) {
+  const i = pinRow();
+  if (i < 0) return true;
+  const pin = JSON.parse(sheet('Config').getDataRange().getValues()[i][1]);
+  return sha(pin.salt + String(pass || '')) === pin.hash;
+}
+
+function savePin(pass, email) {
+  if (typeof pass !== 'string' || pass.length < 8) throw new Error('Use 8 or more characters');
+  const sh = sheet('Config');
+  const i = pinRow();
+  const salt = Utilities.getUuid();
+  const row = ['pin', JSON.stringify({ salt: salt, hash: sha(salt + pass) })];
+  if (i < 0) sh.appendRow(row);
+  else sh.getRange(i + 1, 1, 1, 2).setValues([row]);
+  audit(email, 'config', 'edit passphrase set');
 }
 
 function saveConfig(patch, email) {

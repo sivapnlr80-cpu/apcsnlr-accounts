@@ -44,3 +44,5 @@ Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). `vi
 - Not a certified or audited banking system. Turn on 2-Step Verification for every user.
 
 After changing `Code.gs`: Deploy → Manage deployments → edit → New version.
+
+Settings can set a passphrase that is asked before saving entries, Day Book changes and Diary changes (checked by the server). It does not encrypt data.
