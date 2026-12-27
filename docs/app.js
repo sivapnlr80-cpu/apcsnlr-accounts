@@ -448,3 +448,11 @@ window.addEventListener('load',()=>{
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});
+
+document.querySelectorAll('header img').forEach(img => {
+  img.tabIndex = 0;
+  img.title = 'Home';
+  img.setAttribute('role', 'link');
+  img.onclick = () => location.href = 'https://connectcoops.sivapnlr80.workers.dev/';
+  img.onkeydown = e => { if (e.key === 'Enter') img.onclick(); };
+});
