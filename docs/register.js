@@ -1,5 +1,5 @@
 // Diary distribution register, laid out like the association's yearly Excel file.
-const REG={part:'all',desp:{}};
+const REG={part:'abstract',desp:{}};
 // Despatch counts typed in the Abstract: {office or division: [small, big + bag]}, saved with the year.
 const despSaved=y=>dcfg(y).desp;
 const despNow=y=>REG.desp[y]||despSaved(y)||{};
