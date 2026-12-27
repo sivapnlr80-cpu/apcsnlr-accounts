@@ -19,12 +19,12 @@ function doPost(ev) {
   try {
     const req = JSON.parse(ev.postData.contents);
     const email = req.device ? deviceEmail(req.device) : verify(req.token);
-    const role = email && roleOf(email);
+    const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
-    if (!role) return reply({ error: 'No access for ' + email });
     if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer'), users: role === 'admin' ? readUsers() : [] });
+      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer' || role === 'guest'), users: role === 'admin' ? readUsers() : [] });
     }
+    if (role === 'guest') return reply({ error: 'Not allowed' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);

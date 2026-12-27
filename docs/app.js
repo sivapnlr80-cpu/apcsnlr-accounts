@@ -14,7 +14,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[];
+let canWrite=false,isAdmin=false,isGuest=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[];
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
@@ -35,7 +35,7 @@ function balances(to){
 const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e.h);if(ty==='income'||ty==='expense')r[e.h]=(r[e.h]||0)+((e.s==='R')===(ty==='income')?1:-1)*amt(e)}return r};
 
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
-const allowed=v=>canWrite||!['add','daybook','heads'].includes(v);
+const allowed=v=>canWrite||!['add','daybook','heads',...(isGuest?['diary']:[])].includes(v);
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
@@ -59,8 +59,7 @@ home(){
   const ti=inc.reduce((s,x)=>s+x[1],0),te=Object.entries(net).filter(([k])=>htype(k)==='expense').reduce((s,x)=>s+x[1],0);
   const stat=(t,v,c='')=>`<div class="card"><div class="mu">${t}</div><div class="big ${c}">₹${fmt(v)}</div></div>`;
   return `<div class="grid">${stat('Cash in hand',cashAt('9999',true))}${Object.keys(heads()).filter(k=>htype(k)==='bank').map(k=>stat(esc(hname(k)),b[k])).join('')}${stat('Income this FY',ti,'in')}${stat('Expenses this FY',te,'out')}</div><br>
-  <div class="two"><div class="card"><h3>Income sources (FY)</h3>${table(['Source','₹',''],inc.map(([k,v])=>[esc(hname(k)),fmt(v),`<div class="bar" style="width:${Math.max(2,v/(inc[0][1]||1)*90)}px"></div>`]),[1])}</div>
-  <div class="card"><h3>Recent entries</h3>${table(['Date','Particulars','₹'],all().slice(-10).reverse().map(e=>[dmy(e.d),esc(e.p||hname(e.h)),`<span class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}${fmt(amt(e))}</span>`]),[2])}</div></div>`;
+  <div class="card"><h3>Income sources (FY)</h3>${table(['Source','₹',''],inc.map(([k,v])=>[esc(hname(k)),fmt(v),`<div class="bar" style="width:${Math.max(2,v/(inc[0][1]||1)*90)}px"></div>`]),[1])}</div>${diaryCard()}`;
 },
 add(){
   const d=ui.draft,k=ui.kind,T=k==='T';
@@ -165,7 +164,7 @@ heads(){
 function render(){
   if(!ready) return;
   const v=view();
-  const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
+  const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:isGuest?`<a class="off" aria-disabled="true">${VIEWS[k]}</a>`:'';
   $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
   $('main').innerHTML=V[v]();
 }
@@ -368,7 +367,7 @@ let device='',secret=null,lastPass='';
 const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.v===2?s:null};
 const canBio=async()=>!!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable();
 async function offerBio(){
-  if($('ask')||device||bioSaved()||sessionStorage.getItem('bioNo')||!await canBio()||$('ask')) return;
+  if(isGuest||$('ask')||device||bioSaved()||sessionStorage.getItem('bioNo')||!await canBio()||$('ask')) return;
   $('main').insertAdjacentHTML('beforebegin','<div class="card" id="ask"><p>Enable fingerprint / Face ID login on this device?</p><div class="row"><button class="pri" data-bio="enable">Yes</button><button data-bio="later">No</button></div></div>');
 }
 const bio={
@@ -414,7 +413,7 @@ async function setCfg(patch){await api('config',{config:patch});Object.assign(cf
 async function load(){
   if(!token&&!device) return;
   const j=await api('load');
-  me=j.email;users=j.users||[];canWrite=j.role!=='viewer';isAdmin=j.role==='admin';
+  me=j.email;users=j.users||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
@@ -444,7 +443,7 @@ window.addEventListener('load',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';boot()}});
   if(token){bump();boot()}
-  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your approved Google account.</p><div id="gbtn"></div></div>`;google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
+  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
   setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});

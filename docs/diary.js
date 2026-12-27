@@ -11,6 +11,16 @@ const rows_=y=>{
   return parties(y).map(r=>{const rec=num(r.rc)+(got[r.id]||0),tot=num(r.arr)+num(r.due),bal=tot-rec,obal=Math.max(0,num(r.arr)-(old[r.id]||0)-num(r.rc));return{...r,tot,rec,bal,obal,nbal:bal-obal}});
 };
 const sum=(a,k)=>a.reduce((s,r)=>s+num(r[k]),0);
+// Old = arrears, New = this year's due, for the latest diary list.
+function diaryCard(){
+  const years=Object.values(diary).filter(r=>!r.x).map(r=>num(r.y));
+  if(!years.length) return '';
+  const y=Math.max(...years),R=rows_(y).map(r=>({...r,old:num(r.arr),new:num(r.due)}));
+  const types=[['Staff','member'],['Societies','society'],['Others','other']].filter(([,t])=>t!=='other'||R.some(r=>r.t===t&&(r.obal||r.nbal)));
+  const bal=list=>[sum(list,'obal'),sum(list,'nbal')],due=[sum(R,'old'),sum(R,'new')],left=bal(R);
+  const line=(name,[o,n],cls)=>row([name,fmt(o),fmt(n),fmt(o+n)],cls);
+  return `<div class="card"><h3>Diary ${y}</h3>${table(['₹','Old','New','Total'],[line('Due',due),line('Collection',due.map((d,i)=>d-left[i])),line('Balance',left,'t'),...types.map(([n,t])=>line(n+' balance',bal(R.filter(r=>r.t===t))))],[1,2,3])}</div>`;
+}
 const COLS_=['arr','due','tot','rec','bal','s','bg','po','bag'];
 const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big','Poster','Bag'];
 
