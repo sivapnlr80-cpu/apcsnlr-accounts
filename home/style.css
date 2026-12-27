@@ -34,3 +34,5 @@ header img:first-child{grid-area:1/1/3/2}header img:last-child{grid-area:1/3/3/4
 header h1{grid-area:1/2;font-size:clamp(11.5px,3.5vw,20px)}header h2{grid-area:2/2;margin:0;font-size:clamp(11px,3.2vw,17px)}header h2 span{margin-left:2px;letter-spacing:0}
 header b{grid-area:3/1/4/4;font-size:11px}header small{grid-area:4/1/5/4;font-size:9.5px;line-height:1.3}
 }
+header img:first-child{height:clamp(64px,16vw,170px)}
+@media screen and (max-width:700px){header img:first-child{height:clamp(78px,23vw,120px)}header img{max-width:26vw;object-fit:contain}}
