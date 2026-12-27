@@ -36,7 +36,7 @@ function balances(to){
 const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e.h);if(ty==='income'||ty==='expense')r[e.h]=(r[e.h]||0)+((e.s==='R')===(ty==='income')?1:-1)*amt(e)}return r};
 
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
-const allowed=v=>isGuest?['home','rp','trial'].includes(v):canWrite||!['add','daybook','heads'].includes(v);
+const allowed=v=>isGuest?['home','diary','rp','trial'].includes(v):canWrite||!['add','daybook','heads'].includes(v);
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});

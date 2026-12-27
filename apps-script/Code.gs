@@ -27,7 +27,7 @@ function doPost(ev) {
     if (!email) return reply({ error: 'auth' });
     if (req.action === 'login') return reply({ sid: withLock(() => startLogin(email, role)) });
     if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(role === 'viewer' || role === 'guest'), users: role === 'admin' ? readUsers() : [], logins: role === 'admin' ? readLogins() : [] });
+      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(), users: role === 'admin' ? readUsers() : [], logins: role === 'admin' ? readLogins() : [] });
     }
     if (role === 'guest') return reply({ error: 'Not allowed' });
     const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
@@ -294,11 +294,8 @@ function saveEntries(list, email) {
   appendAudit(logs);
 }
 
-function readDiary(hideNames) {
-  return sheet('Diary').getDataRange().getValues().slice(1).map((r) => ({
-    id: r[0],
-    data: hideNames && String(r[1])[0] === '{' ? JSON.stringify(Object.assign(JSON.parse(r[1]), { n: '' })) : r[1],
-  }));
+function readDiary() {
+  return sheet('Diary').getDataRange().getValues().slice(1).map((r) => ({ id: r[0], data: r[1] }));
 }
 
 function saveDiary(list, email) {

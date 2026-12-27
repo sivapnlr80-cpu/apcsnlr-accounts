@@ -82,7 +82,7 @@ function despBar(y){
 function registerView(y){
   if(!parties(y).length) return `<div class="card">No list for ${y} yet. Create it in Stock &amp; Rates.</div>`;
   const {parts,wish,pages}=registerPages(y,isAdmin);
-  return `<div class="row"><label>Show<select data-regpart><option value="all">Full book</option>${parts.map(p=>`<option value="${esc(p[0])}" ${p[0]===REG.part?'selected':''}>${esc(p[1])}</option>`).join('')}</select></label><button type="button" class="pri" data-reg="pdf" id="regpdf" ${despReady(y)?'':'hidden'}>Download PDF</button></div>${pages.map(p=>`<div class="card scroll regview">${wish}${p}</div>`).join('')}<div class="savebar" id="despbar">${despBar(y)}</div>`;
+  return `<div class="row"><label>Show<select data-regpart><option value="all">Full book</option>${parts.map(p=>`<option value="${esc(p[0])}" ${p[0]===REG.part?'selected':''}>${esc(p[1])}</option>`).join('')}</select></label><button type="button" class="pri" data-reg="pdf" id="regpdf" ${despReady(y)?'':'hidden'}>Download PDF</button></div>${pages.map(p=>`<div class="card scroll regview">${wish}${p}</div>`).join('')}${canWrite?`<div class="savebar" id="despbar">${despBar(y)}</div>`:''}`;
 }
 document.addEventListener('change',ev=>{if(ev.target.matches('[data-regpart]')){REG.part=ev.target.value;ev.target.blur();render()}});
 document.addEventListener('click',ev=>{

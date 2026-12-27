@@ -68,11 +68,12 @@ async function changeRule(patch){
 const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
 V.diary=function(){
-  if(!canWrite) DV.tab='abstract';
+  // Guests and viewers only read: the Abstract and the printed-register view.
+  if(!canWrite){DV.edit=DV.ny=null;if(DV.tab!=='register') DV.tab='abstract'}
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
   const years=[...new Set([y,+today.slice(0,4),+today.slice(0,4)+1,...Object.values(diary).map(r=>r.y)])].sort();
   const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
-  ${canWrite?`<div class="seg dtabs">${[['abstract','📊 Abstract'],['list','🏘️ Societies & Members'],['offices','🏢 Offices & Employees'],['setup','📦 Stock & Rates'],['register','🖨️ View / PDF']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
+  <div class="seg dtabs">${[['abstract','📊 Abstract'],['list','🏘️ Societies & Members'],['offices','🏢 Offices & Employees'],['setup','📦 Stock & Rates'],['register','🖨️ View / PDF']].filter(([k])=>canWrite||k==='abstract'||k==='register').map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`;
   const stock=[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)]);
 
   if(DV.tab==='abstract'){
