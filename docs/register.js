@@ -1,5 +1,9 @@
 // Diary distribution register, laid out like the association's yearly Excel file.
-const REG={part:'all'};
+const REG={part:'all',desp:{}};
+// Despatch counts typed in the Abstract: {office or division: [small, big + bag]}, saved with the year.
+const despSaved=y=>dcfg(y).desp;
+const despNow=y=>REG.desp[y]||despSaved(y)||{};
+const despTotal=(y,i,names)=>names.reduce((s,n)=>s+num((despNow(y)[n]||[])[i]),0);
 const dash=v=>num(v)?fmt(v):'-';
 const group=(list,key)=>list.reduce((m,r)=>((m[key(r)]=m[key(r)]||[]).push(r),m),{});
 const isStaff=r=>r.t==='member',isSoc=r=>r.t==='society',isExtra=r=>!isStaff(r)&&!isSoc(r);
@@ -11,12 +15,15 @@ const grid=(widths,head,body)=>`<table class="reg"><colgroup>${widths.map(w=>`<c
 const money3=a=>[sum(a,'arr'),sum(a,'due'),sum(a,'tot')].map(fmt);
 const counts=a=>['s','bg','po','bag'].map(f=>dash(sum(a,f)));
 
-function abstractPart(y,R,c){
+function abstractPart(y,R,c,edit){
   const offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
   const socs=Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>[`Societies in ${d} Division`,a]);
   const extra=Object.entries(group(R.filter(isExtra),r=>r.t==='sale'||r.t==='free'?'Sale & Free':r.sub));
   const lines=[...offices,...socs,...extra];
-  const row_=(n,name,a,cls)=>tr([n,esc(name),...money3(a),...counts(a),'','',fmt(sum(a,'rec')),fmt(sum(a,'bal'))],cls);
+  const desp=despNow(y),names=lines.map(l=>l[0]),show=v=>num(v)?fmt(v):'';
+  const box=(name,i)=>edit?`<input type="number" min="0" step="1" data-dl="${esc(name)}" data-di="${i}" value="${num((desp[name]||[])[i])||''}" aria-label="${i?'Big + Bag':'Small'} despatched, ${esc(name)}">`:show((desp[name]||[])[i]);
+  const totals=[0,1].map(i=>({v:show(despTotal(y,i,names)),a:`id="desp${i}" class="n"`}));
+  const row_=(n,name,a,d,cls)=>tr([n,esc(name),...money3(a),...counts(a),...d,fmt(sum(a,'rec')),fmt(sum(a,'bal'))],cls);
   const have=[c.rs,c.rb,c.rp,c.rg].map(num),used=['s','bg','po','bag'].map(f=>sum(R,f));
   const small=num(c.ps||c.rs),big=num(c.pb||c.rb),cs=num(c.cs),cb=num(c.cb),share=num(c.share),cost=small*cs+big*cb+share;
   const paid=all().filter(e=>e.h==='diary_dues'&&e.d.startsWith(y+'-')),paidSum=paid.reduce((s,e)=>s+(e.s==='P'?1:-1)*amt(e),0);
@@ -24,7 +31,7 @@ function abstractPart(y,R,c){
   return `<h3>A B S T R A C T</h3>`+grid([5,23,9,9,9,6,5,6,5,5,6,8,8],
     [[th('Sl. No.','rowspan="2"'),th('Name of the Office','rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('No. of Diaries despatched','colspan="2"'),th('Amount received Rs.','rowspan="2"'),th('Balance Rs.','rowspan="2"')],
      ['Small','Big','Poster','Bag','Small','Big + Bag']],
-    lines.map(([n,a],i)=>row_(i+1,n,a)).join('')+row_('','TOTAL :-',R,'b')
+    lines.map(([n,a],i)=>row_(i+1,n,a,[box(n,0),box(n,1)])).join('')+row_('','TOTAL :-',R,totals,'b')
     +tr([th('DIARIES RECEIVED :-','colspan="5"'),...have.map(dash),'','','',''],'b')
     +tr([th('BALANCE AVAILABLE :-','colspan="5"'),...have.map((v,i)=>fmt(v-used[i])),'','','',''],'b'))
   +`<table class="reg cost"><tbody>${sumLine(`Small ${fmt(small)} @ Rs.${fmt(cs)}`,small*cs)}${sumLine(`Big ${fmt(big)} @ Rs.${fmt(cb)}`,big*cb)}${sumLine('APJAC / other share',share)}${sumLine('TOTAL :-',cost,'b')}${paid.map(e=>sumLine('Paid '+dmy(e.d),(e.s==='P'?1:-1)*amt(e))).join('')}${sumLine('Balance',cost-paidSum,'b')}</tbody></table>`+signs();
@@ -33,17 +40,17 @@ function divisionPart(y,div,list){
   let body='';
   for(const [sub,a] of Object.entries(group(list,r=>r.sub))){
     body+=wide(11,`Name of the Sub-Division:- ${esc(sub.toUpperCase())}`,'h')
-      +a.map((r,i)=>tr([i+1,esc(r.n),fmt(r.arr),fmt(r.due),fmt(r.tot),...counts([r]),'',r.rec?fmt(r.rec):''])).join('')
+      +a.map((r,i)=>tr([i+1,esc(r.n),fmt(r.arr),fmt(r.due),fmt(r.tot),...counts([r]),'',r.rec?fmt(r.rec):''],'sg')).join('')
       +tr(['','Sub-Total :-',...money3(a),...counts(a),'',fmt(sum(a,'rec'))],'b');
   }
-  return `<h3>Name of the Division :- ${esc(div.toUpperCase())}</h3>`+grid([5,27,9,9,9,5,5,6,5,12,8],
+  return `<h3>Name of the Division :- ${esc(div.toUpperCase())}</h3>`+grid([4,23,8,8,8,4.5,4,5,4,23.5,8],
     [[th('Sl. No.','rowspan="2"'),th('Name of the Society','rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Small','Big','Poster','Bag']],
     body+tr(['','Grand Total :-',...money3(list),...counts(list),'',fmt(sum(list,'rec'))],'b'));
 }
 function officePart(y,office,a){
-  return `<h3>Name of the Office :- ${esc(office)}</h3>`+grid([5,27,8,8,8,7,6,6,16,9],
+  return `<h3>Name of the Office :- ${esc(office)}</h3>`+grid([4,23,8,8,8,6,5.5,5.5,23,9],
     [[th('Sl. No.','rowspan="2"'),th('Name of the Member','rowspan="2"'),th('Amount subscription due (Rs.)','colspan="3"'),th('No. of Diaries','rowspan="2"'),th('No. of Poster','rowspan="2"'),th('No. of Bags','rowspan="2"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Upto '+(y-1),y,'Total']],
-    a.map((r,i)=>tr([i+1,esc(r.n),dash(r.arr),dash(r.due),dash(r.tot),dash(num(r.s)+num(r.bg)),dash(r.po),dash(r.bag),'',r.rec?fmt(r.rec):''])).join('')
+    a.map((r,i)=>tr([i+1,esc(r.n),dash(r.arr),dash(r.due),dash(r.tot),dash(num(r.s)+num(r.bg)),dash(r.po),dash(r.bag),'',r.rec?fmt(r.rec):''],'sg')).join('')
     +tr(['','Sub-Total :-',...money3(a),dash(sum(a,'s')+sum(a,'bg')),dash(sum(a,'po')),dash(sum(a,'bag')),'',fmt(sum(a,'rec'))],'b'));
 }
 function salePart(y,list){
@@ -53,22 +60,29 @@ function salePart(y,list){
     +tr(['','TOTAL :-','',dash(sum(list,'s')),dash(sum(list,'bg')),dash(sum(list,'bag')),fmt(sum(list,'tot')),fmt(sum(list,'rec')),fmt(sum(list,'bal'))],'b'));
 }
 // [key, menu label, pages]
-function registerParts(y){
+function registerParts(y,edit){
   const R=rows_(y),extra=R.filter(isExtra),offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
-  return [['abstract','Abstract',[abstractPart(y,R,dcfg(y))]],
+  return [['abstract','Abstract',[abstractPart(y,R,dcfg(y),edit)]],
     ...Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>['div:'+d,d+' Division societies',[divisionPart(y,d,a)]]),
     ...(offices.length?[['off','Offices & members',[offices.map(([o,a])=>officePart(y,o,a)).join('')]]]:[]),
     ...(extra.length?[['sale','Sale & Free',[salePart(y,extra)]]]:[])];
 }
-function registerPages(y){
-  const parts=registerParts(y);
+function registerPages(y,edit){
+  const parts=registerParts(y,edit);
   if(!parts.some(p=>p[0]===REG.part)) REG.part='all';
   return {parts,wish:`<h4 class="wish">WISH YOU A HAPPY NEW YEAR - ${y}</h4>`,pages:parts.filter(p=>REG.part==='all'||p[0]===REG.part).flatMap(p=>p[2])};
 }
+// Download is offered only for saved despatch figures.
+const despReady=y=>!!despSaved(y)&&!REG.desp[y];
+function despBar(y){
+  if(!isAdmin) return `<span>${despReady(y)?'Despatch figures are saved':'Download opens after the admin saves the despatch figures'}</span>`;
+  const dirty=!!REG.desp[y];
+  return `<span>${dirty?'<b>Despatch entry not saved</b>':despSaved(y)?'Despatch saved':'Enter despatched diaries and Save to download'}</span><button type="button" data-desp="clear" ${dirty?'':'disabled'}>Clear</button><button type="button" class="pri" data-desp="save" ${despReady(y)?'disabled':''}>Save</button>`;
+}
 function registerView(y){
   if(!parties(y).length) return `<div class="card">No list for ${y} yet. Create it in Stock &amp; Rates.</div>`;
-  const {parts,wish,pages}=registerPages(y);
-  return `<div class="row"><label>Show<select data-regpart><option value="all">Full book</option>${parts.map(p=>`<option value="${esc(p[0])}" ${p[0]===REG.part?'selected':''}>${esc(p[1])}</option>`).join('')}</select></label><button type="button" class="pri" data-reg="pdf">Download PDF</button></div>${pages.map(p=>`<div class="card scroll regview">${wish}${p}</div>`).join('')}`;
+  const {parts,wish,pages}=registerPages(y,isAdmin);
+  return `<div class="row"><label>Show<select data-regpart><option value="all">Full book</option>${parts.map(p=>`<option value="${esc(p[0])}" ${p[0]===REG.part?'selected':''}>${esc(p[1])}</option>`).join('')}</select></label><button type="button" class="pri" data-reg="pdf" id="regpdf" ${despReady(y)?'':'hidden'}>Download PDF</button></div>${pages.map(p=>`<div class="card scroll regview">${wish}${p}</div>`).join('')}<div class="savebar" id="despbar">${despBar(y)}</div>`;
 }
 document.addEventListener('change',ev=>{if(ev.target.matches('[data-regpart]')){REG.part=ev.target.value;ev.target.blur();render()}});
 document.addEventListener('click',ev=>{
@@ -125,5 +139,27 @@ document.addEventListener('click',async ev=>{
     await saveParties(Object.values(drafts));
     const short=stockLeft(DV.year,rows_(DV.year)).filter(x=>x[2]<0).map(x=>x[0]);
     render();toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
+  }catch(e){b.disabled=false;fail(e)}
+});
+
+document.addEventListener('change',ev=>{
+  const {dl,di}=ev.target.dataset;if(dl===undefined) return;
+  const y=DV.year,all_={...despNow(y)},pair=[...(all_[dl]||[0,0])],v=Math.max(0,Math.floor(num(ev.target.value)));
+  pair[+di]=v;all_[dl]=pair;ev.target.value=v||'';
+  const same=n=>[0,1].every(i=>num((all_[n]||[])[i])===num(((despSaved(y)||{})[n]||[])[i]));
+  if(despSaved(y)&&Object.keys(all_).every(same)) delete REG.desp[y]; else REG.desp[y]=all_;
+  const names=[...document.querySelectorAll('[data-di="0"]')].map(el=>el.dataset.dl);
+  [0,1].forEach(i=>{const n=despTotal(y,i,names);$('desp'+i).textContent=n?fmt(n):''});
+  $('despbar').innerHTML=despBar(y);$('regpdf').hidden=!despReady(y);
+});
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('button[data-desp]');if(!b) return;
+  const y=DV.year;
+  if(b.dataset.desp==='clear'){delete REG.desp[y];render();return toast('Changes cleared')}
+  b.disabled=true;
+  try{
+    editPass='';
+    await setCfg({diary:{...cfg.diary,[y]:{...dcfg(y),desp:despNow(y)}}});
+    delete REG.desp[y];render();toast('Despatch saved');
   }catch(e){b.disabled=false;fail(e)}
 });

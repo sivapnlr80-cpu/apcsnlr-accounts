@@ -239,7 +239,7 @@ async function newYear(){
   const due=r=>r.t==='society'?(!num(r.due)||num(r.due)===num(c.soc)?n.soc:num(r.due)):num(r.due)&&n.mem;
   await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
   const had=(cfg.diary||{})[y+1]||{},st=Object.fromEntries(['rs','rb','rp','rg','ps','pb'].map(k=>[k,num(had[k])]));
-  await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,...st}}});
+  await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,...st,desp:had.desp}}});
   DV.ny=null;DV.year=y+1;render();
 }
 document.addEventListener('input',ev=>{if(ev.target.form?.id==='nyf')DV.ny[ev.target.name]=ev.target.value});

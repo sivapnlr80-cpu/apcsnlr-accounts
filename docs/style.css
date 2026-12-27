@@ -127,3 +127,5 @@ table.cost{width:auto;min-width:320px;margin:10px 0 0 auto}.regview .sign{displa
 @media(max-width:700px){.opts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.opts button{column-gap:6px;padding:9px 8px}.opts span{font-size:18px}.opts b{font-size:13px}.opts small{font-size:11px}}
 @media(max-width:700px){table:has([data-slab]) th,table:has([data-slab]) td{padding:4px 2px}input[data-slab]{width:44px;padding:4px}input[data-slab][data-col="0"]{width:62px}table:has([data-slab]) td button{min-width:30px;padding:2px}}
 .savebar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;align-items:center;background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;box-shadow:0 -4px 14px #0002}.savebar span{margin-right:auto}.savebar button{min-width:96px}.savebar button:disabled{opacity:.45;cursor:default}
+.reg input[data-dl]{width:100%;min-width:40px;min-height:32px;padding:3px;text-align:right}#despbar{position:sticky;bottom:0}button[hidden]{display:none}
+@media print{#print table.reg tr.sg td{height:39.75pt}#print table.reg tr.sg{break-inside:avoid}}
