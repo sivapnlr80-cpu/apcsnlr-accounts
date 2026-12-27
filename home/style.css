@@ -51,3 +51,4 @@ h3{font-size:19px;margin-bottom:14px}
 .flag img,.flag canvas{max-width:300px}
 figure{max-width:135px;font-size:13px}figcaption b{font-size:13.5px}
 @media(max-width:700px){header{padding:6px}header h1{font-size:13px}header img,header img:first-child{height:auto;width:19vw}figure{max-width:140px}figcaption b{font-size:min(13.5px,3.6vw)}.flag img,.flag canvas{max-width:260px}}
+nav>a span{color:#1565c0;font-weight:700;font-size:16px;text-decoration:underline;padding:6px 0}
