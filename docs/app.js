@@ -164,7 +164,7 @@ trial(){
 },
 heads(){
   const dis=isAdmin?'':'disabled';
-  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['events','📅','News & Events','Home page announcements'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`]]:[])];
+  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`]]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -177,6 +177,7 @@ heads(){
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
+  news:newsPane,
   events:eventsPane,
   users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
   ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
@@ -484,7 +485,7 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt','clearlog'].includes(action);
+  const writes=['save','diary','config','user','pin','decrypt','clearlog','media'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes) toast('Saving…',true);

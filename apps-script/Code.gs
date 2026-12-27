@@ -24,6 +24,7 @@ function doPost(ev) {
     }
     // Public: the home page shows these to visitors who are not signed in.
     if (req.action === 'events') return reply({ events: getConfig().events || [] });
+    if (req.action === 'image') return reply({ data: readMedia(req.id) });
     const email = req.device ? deviceEmail(req.device) : verify(req.token);
     const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
@@ -38,7 +39,7 @@ function doPost(ev) {
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
-    let device;
+    let device, id;
     try {
       if (req.action === 'enroll') device = enroll(email);
       else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
@@ -49,12 +50,13 @@ function doPost(ev) {
       else if (req.action === 'pin' && role === 'admin') savePin(req.pin, email);
       else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
       else if (req.action === 'clearlog' && role === 'admin') clearLogins(email);
+      else if (req.action === 'media' && role === 'admin') id = saveMedia(req.data);
       else return reply({ error: 'Not allowed' });
       SpreadsheetApp.flush();
     } finally {
       lock.releaseLock();
     }
-    return reply({ ok: true, device: device });
+    return reply({ ok: true, device: device, id: id });
   } catch (e) {
     return reply({ error: e.message });
   }
@@ -218,11 +220,48 @@ function decrypt(req, email) {
   audit(email, 'config', 'encryption off');
 }
 
-// Events are shown publicly, so only these fields are kept, at limited length.
+// News and events are shown publicly, so only these fields are kept, at limited length.
 function cleanEvents(list) {
-  if (!Array.isArray(list) || list.length > 50) throw new Error('Keep 50 events or fewer');
+  if (!Array.isArray(list) || list.length > 50) throw new Error('Keep 50 news and events or fewer');
   const text = (v, n) => String(v || '').slice(0, n);
-  return list.map((x) => ({ id: text(x.id, 40), d: /^\d{4}-\d\d-\d\d$/.test(x.d) ? x.d : '', t: text(x.t, 120), n: text(x.n, 300) }));
+  return liveItems(list.map((x) => ({
+    id: text(x.id, 40), k: x.k === 'news' ? 'news' : 'event', d: /^\d{4}-\d\d-\d\d$/.test(x.d) ? x.d : '',
+    t: text(x.t, 120), n: text(x.n, 300), img: text(x.img, 40), w: Number(x.w) || 0, h: Number(x.h) || 0,
+  })));
+}
+
+// An event is gone the day after its date; news stays until deleted.
+function liveItems(list) {
+  const today = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  return list.filter((x) => x.k === 'news' || !x.d || x.d >= today);
+}
+
+// Pictures live in their own tab, split over cells (a cell holds 50,000 characters).
+function media() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Media') || ss.insertSheet('Media').appendRow(['id', 'data', 'data2', 'data3', 'data4']);
+}
+
+function saveMedia(data) {
+  if (typeof data !== 'string' || data.length > 180000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(data)) throw new Error('Bad picture');
+  const id = Utilities.getUuid();
+  const parts = data.match(/.{1,45000}/g);
+  media().appendRow([id].concat([0, 1, 2, 3].map((i) => safe(parts[i] || ''))));
+  return id;
+}
+
+// Only a picture that a current news item uses is given out.
+function readMedia(id) {
+  if (!(getConfig().events || []).some((x) => x.img && x.img === id)) return '';
+  const row = media().getDataRange().getValues().find((r) => r[0] === id);
+  return row ? row.slice(1).join('') : '';
+}
+
+function pruneMedia(items) {
+  const sh = media();
+  const used = items.map((x) => x.img);
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) if (used.indexOf(data[i][0]) < 0) sh.deleteRow(i + 1);
 }
 
 function getConfig() {
@@ -230,6 +269,7 @@ function getConfig() {
   sheet('Config').getDataRange().getValues().slice(1).forEach((r) => (out[r[0]] = JSON.parse(r[1])));
   out.pinset = !!out.pin;
   delete out.pin;
+  if (out.events) out.events = liveItems(out.events);
   return out;
 }
 
@@ -268,6 +308,7 @@ function saveConfig(patch, email) {
     if (i < 0) sh.appendRow(row);
     else sh.getRange(i + 1, 1, 1, 2).setValues([row]);
     audit(email, 'config', k + ' ' + JSON.stringify(patch[k]));
+    if (k === 'events') pruneMedia(patch[k]);
   });
 }
 

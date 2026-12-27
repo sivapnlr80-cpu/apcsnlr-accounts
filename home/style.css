@@ -58,11 +58,14 @@ nav>a span{color:#1565c0;font-weight:700;font-size:16px;text-decoration:underlin
 .events h3{margin:0;padding:12px;background:var(--navy);color:#fff;border-bottom:4px solid var(--gold)}
 .ticker{height:320px;overflow:hidden;cursor:pointer;-webkit-mask-image:linear-gradient(transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(transparent,#000 8%,#000 92%,transparent)}
 .ticker ul{list-style:none;padding:0 14px}
-.ticker li{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #e6e8f0;text-align:left}
+.ticker li{padding:14px 0;border-bottom:1px solid #e6e8f0;text-align:left}.ticker .line{display:flex;gap:12px;align-items:flex-start}
 .ticker .date{flex:none;width:62px;padding:6px 2px;border-radius:10px;background:#eef1fb;color:var(--navy);text-align:center;line-height:1.2}
 .ticker .date b{display:block;font-size:22px}.ticker .date span{font-size:10.5px}
 .ticker h4{font-size:15px;color:var(--navy);overflow-wrap:anywhere}.ticker p{font-size:13px;color:#626b85;overflow-wrap:anywhere;white-space:pre-line}
-.ticker li>div{min-width:0}
+.ticker .line>div{min-width:0}
+.ticker li img{display:block;width:100%;height:auto;max-height:210px;margin-top:10px;border-radius:10px;object-fit:contain;background:#eef1fb}
+.ticker .tag{display:inline-block;margin-bottom:2px;padding:1px 8px;border-radius:20px;background:#e8f5e9;color:#2e7d32;font-size:10.5px;font-style:normal;font-weight:700;text-transform:uppercase}.ticker .tag.news{background:#fff3e0;color:#b34700}
+dialog.zoom{width:auto;max-width:calc(100% - 24px);padding:8px;border-top:0}dialog.zoom img{display:block;max-width:100%;max-height:82vh;margin:auto;border-radius:10px}
 .ticker .run{animation:rise linear infinite}
 .ticker:hover .run,.ticker.paused .run{animation-play-state:paused}
 @keyframes rise{to{transform:translateY(-50%)}}
