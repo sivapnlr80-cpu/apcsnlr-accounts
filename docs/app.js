@@ -39,7 +39,7 @@ const allowed=v=>isGuest?['home','rp','trial'].includes(v):canWrite||!['add','da
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
-const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>`;
+const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label>${['xlsx','pdf'].map(k=>`<button ${isGuest?'class="off" aria-disabled="true"':`data-act="${k}"`}>Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 let sheet=[],days=[];
@@ -235,7 +235,7 @@ document.addEventListener('click',async ev=>{
   const menu=$('nav').querySelector('details');
   if(menu&&(!menu.contains(ev.target)||ev.target.closest('a'))) menu.open=false;
   if(ev.target.closest('.pick summary')) ui.pickOpen=!ui.pickOpen;
-  if(ev.target.closest('a.off')) return toast('You are not authorized to view');
+  if(ev.target.closest('a.off,button.off')) return toast('You are not authorized to view');
   const t=ev.target.closest('button');if(!t) return;
   if(t.id==='out') return logout();
   if(t.dataset.bio){
