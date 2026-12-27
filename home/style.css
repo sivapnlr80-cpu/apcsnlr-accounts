@@ -41,3 +41,13 @@ nav span a{display:inline-block;padding:6px 10px;color:#1565c0;font-weight:700;f
 figure{width:calc((100% - 40px)/3);max-width:240px}
 figcaption b{display:flex;justify-content:center;white-space:nowrap;font-size:clamp(14px,1.3vw,17px)}
 @media(max-width:700px){figure{width:calc(50% - 10px);max-width:200px}figcaption b{font-size:min(15px,3.7vw)}}
+main{max-width:920px}
+header{max-width:1000px;margin:auto;padding:10px 12px}
+header h1{font-size:clamp(15px,2.2vw,22px)}header h2{font-size:clamp(13px,1.8vw,17px)}
+header img{height:clamp(60px,10vw,105px)}header img:first-child{height:clamp(64px,11vw,120px)}
+nav{margin:20px 0}nav>a,nav>div{padding:16px 14px;font-size:17px}
+.cols{margin:20px 0;gap:16px}.cols section{margin-bottom:16px;padding:18px 14px}
+h3{font-size:19px;margin-bottom:14px}
+.flag img,.flag canvas{max-width:300px}
+figure{max-width:135px;font-size:13px}figcaption b{font-size:13.5px}
+@media(max-width:700px){header{padding:6px}header h1{font-size:13px}header img,header img:first-child{height:auto;width:19vw}figure{max-width:140px}figcaption b{font-size:min(13.5px,3.6vw)}.flag img,.flag canvas{max-width:260px}}
