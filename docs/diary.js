@@ -26,6 +26,7 @@ const COLS_=['arr','due','tot','rec','bal','s','bg','po','bag'];
 const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big','Poster','Bag'];
 
 async function saveParties(list){
+  editPass='';
   const out=[];
   for(const r of list) out.push({id:r.id,data:key?await seal(r):JSON.stringify(r)});
   for(let i=0;i<out.length;i+=200) await api('diary',{rows:out.slice(i,i+200)});
@@ -39,7 +40,7 @@ const slabEditor=(kit,scope,dis='')=>`<h3>Diaries for each society, by its due</
 async function setKit(scope,list){
   const kit=slabText(list);
   if(scope==='ny') DV.ny.kit=kit;
-  else{await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),kit}}});toast('Saved')}
+  else{editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),kit}}});toast('Saved')}
 }
 const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
@@ -98,10 +99,12 @@ V.diary=function(){
 
   if(DV.tab==='list'){
     const divs=[...new Set(R.map(r=>r.div))].sort();
-    const L=R.filter(r=>(!DV.div||r.div===DV.div)&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
+    const offs=[...new Set([...OFFICES.map(o=>o[1]),...R.filter(r=>r.t==='member').map(r=>r.sub)])];
+    if(DV.listOffice&&!offs.includes(DV.listOffice)) DV.listOffice='';
+    const L=R.filter(r=>(DV.listOffice?r.t==='member'&&r.sub===DV.listOffice:r.t!=='member'&&(!DV.div||r.div===DV.div))&&r.n.toLowerCase().includes(DV.q.toLowerCase()));
     const head=[`Arrears upto ${y-1}`,`Diary due in ${y}`,...HEAD_.slice(2)];
     sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Division','Office / Sub-division',...head,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','',...COLS_.map(f=>sum(L,f))]];
-    return bar+`<div class="row"><label>Division<select data-dv="div"><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>
+    return bar+`<div class="row"><label>Name of the Office<select data-dv="listOffice"><option value="">Societies (no office)</option>${offs.map(o=>`<option value="${esc(o)}" ${o===DV.listOffice?'selected':''}>${esc(o)}</option>`).join('')}</select></label><label>Division<select data-dv="div" ${DV.listOffice?'disabled':''}><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>
     <p>Due <b>₹${fmt(sum(L,'tot'))}</b> · Received <b class="in">₹${fmt(sum(L,'rec'))}</b> · Balance <b class="out">₹${fmt(sum(L,'bal'))}</b></p>`+listView(y,L);
   }
 
@@ -230,6 +233,7 @@ document.addEventListener('submit',async ev=>{
   b.disabled=true;
   try{
     if(id==='stockin'){
+      editPass='';
       await setCfg({diary:{...cfg.diary,[y]:{...c,rs:num(c.rs)+q.s,rb:num(c.rb)+q.bg,rp:num(c.rp)+q.po,rg:num(c.rg)+q.bag}}});
       toast('Stock added');
     }else{
@@ -247,6 +251,6 @@ document.addEventListener('change',async ev=>{
   try{
     if(slab){const list=kitOf(scope);list[+slab][+col]=num(v);await setKit(scope,list)}
     else if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
-    else if(dc){await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});toast('Saved')}
+    else if(dc){editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});toast('Saved')}
   }catch(e){fail(e)}
 });

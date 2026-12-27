@@ -235,6 +235,14 @@ async function submit(){
   render();
 }
 
+let excelLib;
+const excel=()=>window.ExcelJS?Promise.resolve():excelLib||(excelLib=new Promise((ok,no)=>{
+  toast('Preparing Excel…',true);
+  const s=document.createElement('script');s.src='vendor/exceljs.min.js?v=1';
+  s.onload=()=>{$('msg').style.display='none';ok()};
+  s.onerror=()=>{excelLib=null;s.remove();no(Error('check network and try again'))};
+  document.body.append(s);
+}));
 async function download(name,data){
   const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
@@ -265,13 +273,13 @@ document.addEventListener('click',async ev=>{
   }
   else if(t.dataset.udel){
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
-    try{await api('user',{email:t.dataset.udel,role:''});await load();toast('User removed');render()}catch(err){fail(err)}
+    try{await api('user',{email:t.dataset.udel,role:''});await reload();toast('User removed');render()}catch(err){fail(err)}
   }
   else if(t.dataset.act==='decrypt'){
     if(!confirm('Turn off encryption? All data will be readable in the Google Sheet. It cannot be turned on again once there are entries.')) return;
     try{
       toast('Decrypting… keep this tab open',true);
-      await load();
+      await reload();
       await api('decrypt',{
         entries:Object.entries(rows).map(([id,e])=>({id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x?1:0,m:e.m||''})),
         diary:Object.entries(diary).map(([id,r])=>({id,data:JSON.stringify(r)}))});
@@ -283,12 +291,10 @@ document.addEventListener('click',async ev=>{
     const sheets=['cash',...Object.keys(heads())].filter(k=>ui.pick.has(k)).map(k=>ledgerSheet(k)),name=`APCSNLR_ledgers_${ui.from}_${ui.to}`;
     if(!sheets.length) return toast('Select at least one head');
     if(t.dataset.act==='bulkpdf') exportLedgersPdf(sheets,name);
-    else if(!window.ExcelJS) return toast('Excel library not loaded');
-    else exportLedgersXlsx(sheets,name+'.xlsx').catch(fail);
+    else excel().then(()=>exportLedgersXlsx(sheets,name+'.xlsx')).catch(fail);
   }
   else if(t.dataset.act==='xlsx'){
-    if(!window.ExcelJS) return toast('Excel library not loaded');
-    (view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`)).catch(fail);
+    excel().then(()=>(view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`))).catch(fail);
   }
   else if(t.dataset.act==='pdf') (view()==='daybook'?exportDaybookPdf:exportPdf)(view()==='daybook'?days:sheet,`APCSNLR_${view()}_${ui.from}_${ui.to}`);
   else if(t.dataset.act==='backup') download(`APCSNLR_backup_${today}.json`,JSON.stringify({config:{...cfg,enc:undefined},entries:all(),diary:Object.values(diary)}));
@@ -302,7 +308,7 @@ document.addEventListener('submit',async ev=>{
     else if(id==='unlock'){
       key=await checkPass($('pw').value);lastPass=$('pw').value;await load();
     }else if(id==='adduser'){
-      await api('user',{email:$('um').value,role:$('ur').value});await load();toast('User saved');render();
+      await api('user',{email:$('um').value,role:$('ur').value});await reload();toast('User saved');render();
     }else if(id==='pinf'){
       await api('pin',{pin:$('pin').value});editPass='';cfg.pinset=true;toast('Passphrase saved');render();
     }else if(id==='encf'){
@@ -430,18 +436,37 @@ const askPass=()=>new Promise((ok,no)=>{
   d.oncancel=e=>{e.preventDefault();done('')};
   d.showModal();
 });
+// Reading is safe to repeat; a slow or dropped answer is retried. Saving is never retried.
+async function post(action,payload){
+  const read=action==='load';
+  for(let n=1;;n++){
+    const stop=new AbortController(),timer=read&&setTimeout(()=>stop.abort(),n*20e3);
+    try{
+      const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify(payload),signal:stop.signal});
+      return await res.json();
+    }catch(e){
+      if(!read||n>=3) throw Error(read?'network is slow or down':'network problem, check before saving again');
+      await new Promise(ok=>setTimeout(ok,n*1500));
+    }finally{clearTimeout(timer)}
+  }
+}
 async function api(action,body={}){
+  const writes=['save','diary','config','user','pin','decrypt'].includes(action);
+  if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
-  const res=await fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action,...(device?{device}:{token}),...body})});
-  const j=await res.json();
+  if(writes) toast('Saving…',true);
+  const j=await post(action,{action,...(device?{device}:{token}),...body});
+  if(writes) $('msg').style.display='none';
   if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout();throw Error('sign in again')}
   if(j.error){if(j.error==='Wrong passphrase')editPass='';throw Error(j.error)}
   return j;
 }
 async function setCfg(patch){await api('config',{config:patch});Object.assign(cfg,patch)}
-async function load(){
-  if(!token&&!device) return;
-  const j=await api('load');
+// The last answer is kept on this device (removed at sign out) so the pages open at once.
+const SAVED='last';
+const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
+let stale=false,loading=null;
+async function apply(j){
   me=j.email;users=j.users||[];logins=j.logins||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
@@ -450,7 +475,7 @@ async function load(){
       const k=secret.key||await derive(secret.pass,cfg.enc.salt);
       try{await open_(k,cfg.enc.check);key=k}catch{}
     }
-    if(!key){unlockForm();return}
+    if(!key){if(!$('unlock'))unlockForm();return false}
   }
   const next={};
   for(const e of j.entries){
@@ -459,25 +484,49 @@ async function load(){
   }
   const dn={};
   for(const r of j.diary){const o=r.data[0]==='{'?JSON.parse(r.data):await open_(key,r.data);dn[r.id]=o}
-  diary=dn;rows=next;ready=true;refresh();offerBio();
+  diary=dn;rows=next;ready=true;refresh();return true;
 }
+async function showSaved(){
+  if(ready) return;
+  try{
+    const j=JSON.parse(localStorage.getItem(SAVED)||'null');
+    if(!j||(!device&&j.email!==emailOf(token))) return;
+    stale=true;
+    if(await apply(j)) toast('Showing saved data, getting the latest…',true);
+  }catch{localStorage.removeItem(SAVED);stale=false}
+}
+function load(){
+  if(!token&&!device) return Promise.resolve();
+  return loading||(loading=(async()=>{
+    await showSaved();
+    const j=await api('load');
+    const wasStale=stale;stale=false;
+    if(token||device)try{localStorage.setItem(SAVED,JSON.stringify(j))}catch{}
+    if(await apply(j)){if(wasStale)$('msg').style.display='none';offerBio()}
+  })().finally(()=>loading=null));
+}
+// After a change, read again even if a read was already on the way.
+const reload=()=>(loading||Promise.resolve()).catch(()=>{}).then(load);
 const logIn=()=>api('login').then(j=>sessionStorage.setItem('sid',j.sid||'')).catch(()=>{});
 function logout(){
   const sid=sessionStorage.getItem('sid');
   if(sid) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'logout',sid}),keepalive:true}).catch(()=>{});
-  sessionStorage.removeItem('sid');
+  sessionStorage.removeItem('sid');localStorage.removeItem(SAVED);
   token='';key=null;rows={};ready=false;sessionStorage.removeItem('t');
-  google.accounts.id.disableAutoSelect();
+  window.google?.accounts.id.disableAutoSelect();
   location.reload();
 }
 function bump(){clearTimeout(idle);if(token||device)idle=setTimeout(logout,15*60e3)}
-const boot=()=>load().catch(e=>{$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
-window.addEventListener('load',()=>{
+const boot=()=>load().catch(e=>{if(ready)return toast('Could not refresh: '+e.message+'. Showing saved data.',true);$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
+// Google's sign-in script loads on its own so a slow answer does not hold up the app.
+const gsi=new Promise((ok,no)=>{if(window.google?.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.append(s)});
+window.addEventListener('DOMContentLoaded',()=>{
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
-  google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn().then(boot)}});
-  if(token){bump();boot()}
-  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}
-  setInterval(()=>{if(ready&&!document.hidden)load().catch(()=>{})},60000);
+  const init=()=>google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn();boot()}});
+  if(token){bump();boot();gsi.then(init).catch(()=>{})}
+  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;gsi.then(()=>{init();if($('gbtn'))google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}).catch(()=>{if($('gbtn'))$('gbtn').textContent='Google sign-in did not load. Check the network and reload.'})}
+  setInterval(()=>{if((ready||stale)&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});
 
