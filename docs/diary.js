@@ -13,7 +13,7 @@ const rows_=y=>{
 const sum=(a,k)=>a.reduce((s,r)=>s+num(r[k]),0);
 // Old = arrears, New = this year's due, for the latest diary list.
 function diaryCard(){
-  const years=Object.values(diary).filter(r=>!r.x).map(r=>num(r.y));
+  const years=Object.values(diary).filter(r=>!r.x&&(r.t==='society'||r.t==='member')).map(r=>num(r.y));
   if(!years.length) return '';
   const y=Math.max(...years),R=rows_(y).map(r=>({...r,old:num(r.arr),new:num(r.due)}));
   const types=[['Staff','member'],['Societies','society'],['Others','other']].filter(([,t])=>t!=='other'||R.some(r=>r.t===t&&(r.obal||r.nbal)));
@@ -46,7 +46,7 @@ const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 V.diary=function(){
   if(!canWrite) DV.tab='abstract';
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
-  const years=[...new Set([y,+today.slice(0,4),...Object.values(diary).map(r=>r.y)])].sort();
+  const years=[...new Set([y,+today.slice(0,4),+today.slice(0,4)+1,...Object.values(diary).map(r=>r.y)])].sort();
   const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
   ${canWrite?`<div class="seg">${[['abstract','Abstract'],['list','Societies & Members'],['offices','Offices & Employees'],['setup','Stock & Rates']].map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
   const stock=[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)]);
@@ -62,7 +62,13 @@ V.diary=function(){
     const paid=all().filter(e=>e.h==='diary_dues'&&e.d.startsWith(y+'-')).reduce((s,e)=>s+(e.s==='P'?1:-1)*amt(e),0);
     const cost=num(c.ps||c.rs)*num(c.cs)+num(c.pb||c.rb)*num(c.cb)+num(c.share);
     sheet=[[`Diary ${y} Abstract`],['Division','Office / Sub-division',...HEAD_],...lines.map(l=>l.slice(0,11)),[],['Item','Received from State','Issued','Balance'],...stock,[],['Cost payable to State',cost],['Paid (cash book)',paid],['Balance to pay',cost-paid]];
-    return bar+`<div class="two"><div class="card"><h3>Stock</h3>${table(['Item','From State','Issued','Balance'],stock.map(s=>[s[0],s[1],s[2],`<span class="${s[3]<0?'out':''}">${s[3]}</span>`]),[1,2,3])}</div>
+    const got=t=>R.filter(r=>r.t===t),ITEMS=['s','bg','po','bag'];
+    const by=[['Societies','society'],['Members','member'],['Sale','sale'],['Free','free'],['Others','other']].map(([n,t])=>[n,...ITEMS.map(f=>sum(got(t),f))]);
+    const issued=[...by,['Total issued',...ITEMS.map(f=>sum(R,f))],['Received from State',...stock.map(s=>s[1])],['Stock left',...stock.map(s=>s[3])]];
+    sheet.push([],['Issued to','Small','Big','Poster','Bag'],...issued);
+    const left=`<div class="card"><h3>${y}: stock left</h3><div class="grid">${stock.map(s=>`<div><div class="mu">${s[0]}</div><div class="big ${s[3]<0?'out':''}">${fmt(s[3])}</div><div class="mu">of ${fmt(s[1])}</div></div>`).join('')}</div></div>
+    <div class="card"><h3>Distribution</h3>${table(['Issued to','Small','Big','Poster','Bag'],issued.map((l,i)=>row([l[0],...l.slice(1).map(fmt)],i===by.length||i===issued.length-1?'t':'')),[1,2,3,4])}</div>`;
+    return bar+left+`<div class="two"><div class="card"><h3>Stock</h3>${table(['Item','From State','Issued','Balance'],stock.map(s=>[s[0],s[1],s[2],`<span class="${s[3]<0?'out':''}">${s[3]}</span>`]),[1,2,3])}</div>
     <div class="card"><h3>State payment</h3>${table(['','₹'],[['Cost (small, big, APJAC share)',fmt(cost)],['Paid (from cash book)',fmt(paid)],row(['Balance',fmt(cost-paid)],'t')],[1])}</div></div>
     <div class="row"><button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div><div class="card">${table(['Division','Office / Sub-division',...HEAD_],lines.map(l=>row([esc(l[0]),esc(l[1]),...l.slice(2,11).map(fmt)],l[11]?'t':'')),[2,3,4,5,6,7,8,9,10])}</div>`;
   }
@@ -70,7 +76,7 @@ V.diary=function(){
   if(DV.edit){
     const e=DV.edit;
     const f=(k,l,t='number')=>`<label>${l}<input id="f_${k}" type="${t}" ${k==='div'||k==='sub'?`list="l_${k}"`:''} value="${esc(e[k]??'')}" ${k==='n'||k==='div'||k==='sub'?'required':''}></label>`;
-    return bar+`<form class="card" id="party" style="max-width:560px;margin:auto"><h3>${e.id?'Edit':'New society / member'}</h3><label>Type<select id="f_t">${['society','member','other'].map(t=>`<option ${e.t===t?'selected':''}>${t}</option>`).join('')}</select></label>
+    return bar+`<form class="card" id="party" style="max-width:560px;margin:auto"><h3>${e.id?'Edit':'New society / member'}</h3><label>Type<select id="f_t">${['society','member','other','sale','free'].map(t=>`<option ${e.t===t?'selected':''}>${t}</option>`).join('')}</select></label>
     ${f('n','Name','text')}${f('div','Division','text')}${f('sub','Office / Sub-division','text')}${['div','sub'].map(k=>`<datalist id="l_${k}">${[...new Set(R.map(r=>r[k]))].sort().map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`).join('')}<div class="grid">${f('arr','Arrears ₹')}${f('due','This year due ₹')}${f('s','Small')}${f('bg','Big')}${f('po','Poster')}${f('bag','Bag')}${f('rc','Received before app ₹')}</div><br>
     <div class="row"><button class="pri">Save</button><button type="button" data-dact="close">Cancel</button>${e.id?'<button type="button" data-dact="remove">Delete</button>':''}</div></form>`;
   }
@@ -98,7 +104,15 @@ V.diary=function(){
   }
 
   const inp=(k,l,t='number')=>`<label>${l}<input type="${t}" data-dc="${k}" value="${esc(c[k])}" ${dis}></label>`;
-  return bar+`<div class="card"><h3>${y}: received from State</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
+  const out=R.filter(r=>r.t==='sale'||r.t==='free');
+  const qty=id=>[['s','Diary - Small'],['bg','Diary - Big'],['po','Poster'],['bag','Bag']].map(([k,l])=>`<label>${l}<input type="number" min="0" step="1" id="${id}_${k}" placeholder="0"></label>`).join('');
+  const lists=parties(y).some(r=>r.t==='society'||r.t==='member'),prev=parties(y-1).length;
+  const stockForms=`${!lists&&prev&&isAdmin?`<div class="card"><p>No societies / members in ${y} yet.</p><button class="pri" data-dact="fromprev">Create ${y} list from ${y-1}</button></div>`:''}
+  <div class="card"><h3>${y}: stock left</h3><div class="grid">${stock.map(s=>`<div><div class="mu">${s[0]}</div><div class="big ${s[3]<0?'out':''}">${fmt(s[3])}</div></div>`).join('')}</div></div>
+  ${isAdmin?`<form class="card" id="stockin"><h3>+ Add stock received (${y})</h3><div class="grid">${qty('in')}</div><br><button class="pri">Add to stock</button></form>`:''}
+  <form class="card" id="issue"><h3>Give for Sale / Free (${y})</h3><div class="row"><label>Type<select id="is_t"><option value="sale">Sale</option><option value="free">Free</option></select></label><label>Given to<input id="is_n" required></label></div><div class="grid">${qty('is')}</div><br><button class="pri">Issue</button><p class="mu">Money from a sale is entered in + Entry under “Sales - Diaries”.</p></form>
+  ${out.length?`<div class="card"><h3>Sale / Free issued</h3>${table(['Given to','Type','Small','Big','Poster','Bag',''],out.map(r=>[esc(r.n),r.t==='sale'?'Sale':'Free',...['s','bg','po','bag'].map(f=>fmt(r[f])),`<button data-party="${esc(r.id)}" aria-label="Edit">✎</button>`]),[2,3,4,5])}</div>`:''}`;
+  return bar+stockForms+`<div class="card"><h3>${y}: total received from State (correct here if wrong)</h3><div class="grid">${inp('rs','Small diaries')}${inp('rb','Big diaries')}${inp('ps','Small billed by State')}${inp('pb','Big billed by State')}${inp('rp','Posters')}${inp('rg','Bags')}${inp('cs','Cost per small ₹')}${inp('cb','Cost per big ₹')}${inp('share','APJAC / other share ₹')}</div></div>
   <div class="card"><h3>Yearly collection and distribution rule</h3><div class="grid">${inp('soc','Society due per year ₹')}${inp('mem','Member due per year ₹')}</div>${slabEditor(c.kit,'c',dis)}
   ${isAdmin?`<p class="row"><button data-dact="newyear">Create ${y+1} list from ${y}</button><button data-dact="rates">Apply dues to all in ${y}</button><button data-dact="dist">Distribute to those with nothing issued</button></p><p class="mu">New year carries each balance forward as arrears. Distribution: society = small and big by the table above + 1 poster + 1 bag; member = 1 big + 1 poster + 1 bag; it stops when stock runs out.</p>`:''}</div>${isAdmin&&DV.ny?`
   <form class="card" id="nyf"><h3>Rule for ${y+1}</h3><div class="grid">${[['soc','Society due per year ₹','number'],['mem','Member due per year ₹','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" value="${esc(DV.ny[k])}" required></label>`).join('')}</div>${slabEditor(DV.ny.kit,'ny')}
@@ -121,7 +135,7 @@ document.addEventListener('click',async ev=>{
       if(!L.length||!confirm(`Delete office ${DV.office.split('|').reverse().join(' · ')} and its ${L.length} employee(s) from ${DV.year}?${owes(L)}\nTransfer employees first if you want to keep them.`)) return;
       await saveParties(L.map(r=>({...diary[r.id],x:1})));DV.office=DV.move='';toast('Office deleted');render();
     }
-    else if(dact==='addsociety'){DV.edit={t:'society',div:DV.office.split('|')[0],sub:'',y:DV.year,due:dcfg(DV.year).soc};render()}
+    else if(dact==='addsociety'){DV.edit={t:'society',div:DV.office.split('|')[0],sub:'',y:DV.year,due:0};render()}
     else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(move){DV.move=move;render()}
     else if(party){DV.edit={...diary[party]};render()}
@@ -140,10 +154,11 @@ document.addEventListener('click',async ev=>{
     }
     else if(dact==='close'){DV.edit=null;render()}
     else if(dact==='newyear'){
-      if(parties(DV.year+1).length) return toast(`${DV.year+1} already exists`);
+      if(parties(DV.year+1).some(r=>r.t==='society'||r.t==='member')) return toast(`${DV.year+1} already exists`);
       const {soc,mem,kit}=dcfg(DV.year);DV.ny={soc,mem,kit};render();$('nyf').scrollIntoView();
     }
     else if(dact==='nycancel'){DV.ny=null;render()}
+    else if(dact==='fromprev'){DV.year-=1;const {soc,mem,kit}=dcfg(DV.year);DV.ny={soc,mem,kit};render();$('nyf').scrollIntoView()}
     else if(dact==='slabadd'||dact==='slabdel'){
       const {scope,i}=t.dataset,list=kitOf(scope);
       if(dact==='slabadd') list.push([0,0,0]); else list.splice(+i,1);
@@ -176,10 +191,11 @@ document.addEventListener('click',async ev=>{
 });
 async function newYear(){
   const y=DV.year,c=dcfg(y),n={soc:num(DV.ny.soc),mem:num(DV.ny.mem),kit:DV.ny.kit};
-  if(parties(y+1).length) return toast(`${y+1} already exists`);
+  if(parties(y+1).some(r=>r.t==='society'||r.t==='member')) return toast(`${y+1} already exists`);
   const due=r=>r.t==='society'?(!num(r.due)||num(r.due)===num(c.soc)?n.soc:num(r.due)):num(r.due)&&n.mem;
-  await saveParties(rows_(y).filter(r=>r.t!=='other').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
-  await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,rs:0,rb:0,rp:0,rg:0,ps:0,pb:0}}});
+  await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
+  const had=(cfg.diary||{})[y+1]||{},st=Object.fromEntries(['rs','rb','rp','rg','ps','pb'].map(k=>[k,num(had[k])]));
+  await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,...st}}});
   DV.ny=null;DV.year=y+1;render();
 }
 document.addEventListener('input',ev=>{if(ev.target.form?.id==='nyf')DV.ny[ev.target.name]=ev.target.value});
@@ -196,6 +212,29 @@ document.addEventListener('submit',async ev=>{
   for(const k of ['t','n','div','sub'])r[k]=$('f_'+k).value.trim();
   for(const k of ['arr','due','s','bg','po','bag','rc'])r[k]=num($('f_'+k).value);
   try{await saveParties([r]);DV.edit=null;toast('Saved');render()}catch(e){fail(e)}
+});
+document.addEventListener('submit',async ev=>{
+  const id=ev.target.id;
+  if(id!=='stockin'&&id!=='issue') return;
+  ev.preventDefault();
+  const pre=id==='stockin'?'in':'is',q={};
+  for(const k of ['s','bg','po','bag']) q[k]=Math.max(0,Math.floor(num($(pre+'_'+k).value)));
+  if(!(q.s+q.bg+q.po+q.bag)) return toast('Enter a quantity');
+  const b=ev.target.querySelector('button.pri'),y=DV.year,c=dcfg(y);
+  b.disabled=true;
+  try{
+    if(id==='stockin'){
+      await setCfg({diary:{...cfg.diary,[y]:{...c,rs:num(c.rs)+q.s,rb:num(c.rb)+q.bg,rp:num(c.rp)+q.po,rg:num(c.rg)+q.bag}}});
+      toast('Stock added');
+    }else{
+      const t=$('is_t').value,n=$('is_n').value.trim(),R=parties(y);
+      const short=[['s','rs','Small'],['bg','rb','Big'],['po','rp','Poster'],['bag','rg','Bag']].filter(([k,f])=>q[k]>num(c[f])-sum(R,k)).map(x=>x[2]);
+      if(short.length&&!confirm(`Not enough stock of ${short.join(', ')}. Issue anyway?`)){b.disabled=false;return}
+      await saveParties([{id:newId(),y,t,div:t==='sale'?'Sale':'Free',sub:n,n,arr:0,due:0,rc:0,...q,x:0}]);
+      toast('Issued');
+    }
+    b.blur();render();
+  }catch(e){b.disabled=false;fail(e)}
 });
 document.addEventListener('change',async ev=>{
   const {dv,dc,slab,col,scope}=ev.target.dataset,v=ev.target.value;

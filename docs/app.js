@@ -74,7 +74,7 @@ add(){
   ${T?`<label>What are you doing?<select id="dir"><option value="P">Deposit cash into bank</option><option value="R" ${d.dir==='R'?'selected':''}>Withdraw cash from bank</option></select></label><label>Bank<select id="bank">${banks}</select></label>`
   :`<h4>${k==='R'?'Received for':'Spent on'}</h4><div class="tiles">${tiles}</div><input type="hidden" id="h" value="${esc(h)}">
   <label>Other account<select id="otherh"><option value="">${inMain?'- choose only if not listed above -':'-'}</option>${rest}</select></label>
-  ${k==='R'&&!ui.edit&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${parties(Math.max(DV.year,0)).sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
+  ${k==='R'&&!ui.edit&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${parties(DV.year).filter(r=>r.t!=='sale'&&r.t!=='free').sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
   ${ui.edit?'':`<h4>${k==='R'?'Received by':'Paid by'}</h4>`+chips('mode',[['cash','💵 Cash'],['bank','🏦 Bank / Cheque / UPI']])}
   ${ui.mode==='bank'&&!ui.edit?`<label>Bank<select id="bank">${banks}</select></label>`:''}`}
   <h4>Date</h4><div class="chips">${day(today,'Today')}${day(yesterday,'Yesterday')}<input type="date" id="d" aria-label="Date" value="${esc(date)}" required></div>
@@ -295,7 +295,7 @@ document.addEventListener('click',async ev=>{
 });
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const id=ev.target.id;if(id==='party'||id==='nyf') return;
+  const id=ev.target.id;if(['party','nyf','stockin','issue'].includes(id)) return;
   const b=ev.target.querySelector('button.pri:not([type=button])');b.disabled=true;
   try{
     if(id==='form') await submit();
