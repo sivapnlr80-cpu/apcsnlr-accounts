@@ -19,7 +19,8 @@ function diaryCard(){
   const types=[['Staff','member'],['Societies','society'],['Others','other']].filter(([,t])=>t!=='other'||R.some(r=>r.t===t&&(r.obal||r.nbal)));
   const bal=list=>[sum(list,'obal'),sum(list,'nbal')],due=[sum(R,'old'),sum(R,'new')],left=bal(R);
   const line=(name,[o,n],cls)=>row([name,fmt(o),fmt(n),fmt(o+n)],cls);
-  return `<div class="card"><h3>Diary ${y}</h3>${table(['₹','Old','New','Total'],[line('Due',due),line('Collection',due.map((d,i)=>d-left[i])),line('Balance',left,'t'),...types.map(([n,t])=>line(n+' balance',bal(R.filter(r=>r.t===t))))],[1,2,3])}</div>`;
+  const pct=sum(due.map(v=>({v})),'v'),got=pct-left[0]-left[1],p=pct?Math.max(0,Math.min(100,Math.round(got/pct*100))):0;
+  return `<div class="card"><h3>Diary ${y}</h3><div class="meter"><i style="width:${p}%"></i></div><p class="mu">${p}% collected</p>${table(['₹','Old','New','Total'],[line('Due',due),line('Collection',due.map((d,i)=>d-left[i])),line('Balance',left,'t'),...types.map(([n,t])=>line(n+' balance',bal(R.filter(r=>r.t===t))))],[1,2,3])}</div>`;
 }
 const COLS_=['arr','due','tot','rec','bal','s','bg','po','bag'];
 const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big','Poster','Bag'];
@@ -83,8 +84,8 @@ V.diary=function(){
     const move=m&&isAdmin?`<div class="card"><h3>Transfer ${esc(m.n)}</h3><p>Moves with them: Old balance <b>₹${fmt(m.obal)}</b>, New balance <b>₹${fmt(m.nbal)}</b></p><div class="row"><label>To office<select id="moveto">${opts(offs.filter(k=>k!==DV.office),'')}</select></label><button class="pri" data-dact="domove">Transfer</button><button data-dact="nomove">Cancel</button></div><p class="mu">For a new office, use ✎ and type its name.</p></div>`:'';
     const F=['obal','nbal','bal','rec','s','bg','po','bag'];
     sheet=[[`Diary ${y} Employees: ${label(DV.office)}`],['Sl.','Name','Old balance','New balance','Total balance','Received','Small','Big','Poster','Bag'],...L.map((r,i)=>[i+1,r.n,...F.map(f=>num(r[f]))]),['','TOTAL',...F.map(f=>sum(L,f))]];
-    return bar+`<div class="row"><label>Office<select data-dv="office">${opts(offs,DV.office)}</select></label>${isAdmin?'<button data-dact="addstaff">+ Add employee</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>${move}
-    <p>Employees <b>${L.length}</b> · Old balance <b>₹${fmt(sum(L,'obal'))}</b> · New balance <b>₹${fmt(sum(L,'nbal'))}</b></p><div class="card">${table(['Name','Old balance','New balance','Total balance',''],L.map(r=>[esc(r.n),fmt(r.obal),fmt(r.nbal),fmt(r.bal),isAdmin?`<button data-move="${esc(r.id)}">Transfer</button> <button data-party="${esc(r.id)}" aria-label="Edit">✎</button>`:'']),[1,2,3])}</div>`;
+    return bar+`<div class="row"><label>Office<select data-dv="office">${opts(offs,DV.office)}</select></label>${isAdmin?`<button data-dact="addsociety">+ Add Society</button>${DV.office?'<button data-dact="addstaff">+ Add employee</button><button data-dact="deloffice" class="danger">Delete office</button>':''}`:''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>${move}
+    <p>Employees <b>${L.length}</b> · Old balance <b>₹${fmt(sum(L,'obal'))}</b> · New balance <b>₹${fmt(sum(L,'nbal'))}</b></p><div class="card">${table(['Name','Old balance','New balance','Total balance',''],L.map(r=>[esc(r.n),fmt(r.obal),fmt(r.nbal),fmt(r.bal),isAdmin?`<button data-move="${esc(r.id)}">Transfer</button> <button data-party="${esc(r.id)}" aria-label="Edit">✎</button> <button data-delstaff="${esc(r.id)}" class="danger">Delete</button>`:'']),[1,2,3])}</div>`;
   }
 
   if(DV.tab==='list'){
@@ -106,9 +107,22 @@ V.diary=function(){
 
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('button');if(!t) return;
-  const {tab,dact,party,collect,move}=t.dataset;
+  const {tab,dact,party,collect,move,delstaff}=t.dataset;
+  // Deleting removes people from the selected diary year only; cash book receipts stay.
+  const owes=list=>sum(list,'bal')>0?`\nPending balance ₹${fmt(sum(list,'bal'))} will be removed from the diary totals.`:'';
   try{
-    if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
+    if(delstaff){
+      const r=rows_(DV.year).find(r=>r.id===delstaff);
+      if(!r||!confirm(`Delete employee ${r.n} from ${DV.year}?${owes([r])}`)) return;
+      await saveParties([{...diary[delstaff],x:1}]);DV.move='';toast('Employee deleted');render();
+    }
+    else if(dact==='deloffice'){
+      const L=rows_(DV.year).filter(r=>r.t==='member'&&r.div+'|'+r.sub===DV.office);
+      if(!L.length||!confirm(`Delete office ${DV.office.split('|').reverse().join(' · ')} and its ${L.length} employee(s) from ${DV.year}?${owes(L)}\nTransfer employees first if you want to keep them.`)) return;
+      await saveParties(L.map(r=>({...diary[r.id],x:1})));DV.office=DV.move='';toast('Office deleted');render();
+    }
+    else if(dact==='addsociety'){DV.edit={t:'society',div:DV.office.split('|')[0],sub:'',y:DV.year,due:dcfg(DV.year).soc};render()}
+    else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(move){DV.move=move;render()}
     else if(party){DV.edit={...diary[party]};render()}
     else if(collect){

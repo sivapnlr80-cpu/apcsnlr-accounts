@@ -1,6 +1,7 @@
 const HEADS={diary:['Diary Collections - New','income'],diary_old:['Diary Collections - Old','income'],sale:['Sales - Bags','income'],sale_diary:['Sales - Diaries','income'],rent_room:['Room Rent','income'],rent_apgb:['APGB Rent','income'],interest:['Interest on Investment','income'],other_income:['Other Income','income'],
 contingent:['Contingent Expenses','expense'],meeting:['Meeting Expenses','expense'],transport:['Transport & Labour','expense'],felicitation:['Felicitation Expenses','expense'],diary_dues:['Diary Payment (AP Coop. Service Assn.)','expense'],bags:['Bags Purchase','expense'],rent_share:['Rent Share (Dist. Coop. ECCS)','expense'],electricity:['Electricity Charges Share','expense'],property_tax:['Property Tax Share','expense'],prof_tax:['Professional Tax Share','expense'],maintenance:['Premises Maintenance','expense'],
 ncub:['Current A/c. NCUB','bank'],apgb:['Current A/c. APGB','bank'],fd:['Fixed Deposit / Investment - APGB','asset'],debtors:['Sundry Debtors / Advances','asset'],creditors:['Sundry Creditors','liability']};
+const ICONS={diary:'📔',diary_old:'📒',sale:'🛍️',sale_diary:'📚',rent_room:'🏠',rent_apgb:'🏦',interest:'📈',other_income:'➕',contingent:'🧾',meeting:'👥',transport:'🚚',felicitation:'🏵️',diary_dues:'📤',bags:'👜',rent_share:'🏢',electricity:'💡',property_tax:'🏛️',prof_tax:'🪪',maintenance:'🛠️'};
 const TYPES={income:'Income',expense:'Expense',bank:'Bank',asset:'Asset',liability:'Liability'};
 const VIEWS={home:'Dashboard',add:'+ Entry',daybook:'Day Book',ledger:'Ledger',rp:'Receipts & Payments',pl:'Income & Expenditure',bs:'Balance Sheet',trial:'Trial Balance',heads:'Settings'};
 const MENU=['home','add','diary','daybook','reports','heads'],REPORTS=['ledger','rp','pl','bs','trial'];
@@ -54,30 +55,34 @@ function ledgerData(h){
 }
 const ledgerSheet=(h,data=ledgerData(h))=>[['Ledger',h==='cash'?'Cash Book':hname(h)],['Date','Particulars','Receipt','Payment','Balance'],...data];
 const V={
-home(){
-  const b=balances('9999'),net=periodNet(fy(),'9999');
-  const inc=Object.entries(net).filter(([k])=>htype(k)==='income').sort((a,c)=>c[1]-a[1]);
-  const ti=inc.reduce((s,x)=>s+x[1],0),te=Object.entries(net).filter(([k])=>htype(k)==='expense').reduce((s,x)=>s+x[1],0);
-  const stat=(t,v,c='')=>`<div class="card"><div class="mu">${t}</div><div class="big ${c}">₹${fmt(v)}</div></div>`;
-  return `<div class="grid">${stat('Cash in hand',cashAt('9999',true))}${Object.keys(heads()).filter(k=>htype(k)==='bank').map(k=>stat(esc(hname(k)),b[k])).join('')}${stat('Income this FY',ti,'in')}${stat('Expenses this FY',te,'out')}</div><br>
-  <div class="card"><h3>Income sources (FY)</h3>${table(['Source','₹',''],inc.map(([k,v])=>[esc(hname(k)),fmt(v),`<div class="bar" style="width:${Math.max(2,v/(inc[0][1]||1)*90)}px"></div>`]),[1])}</div>${diaryCard()}`;
-},
 add(){
-  const d=ui.draft,k=ui.kind,T=k==='T';
-  const seg=(key,items)=>`<div class="seg">${items.map(([v,l])=>`<button type="button" data-set="${key}" data-v="${v}" class="${ui[key]===v?'on':''}">${l}</button>`).join('')}</div>`;
+  const d=ui.draft,k=ui.kind,T=k==='T',date=d.d||today;
+  const main=k==='R'?'income':'expense',others=k==='R'?['liability','asset','bank']:['asset','liability','bank'];
+  const h=d.h&&heads()[d.h]?d.h:k==='R'?'diary':'contingent',inMain=htype(h)===main;
+  const chips=(key,items)=>`<div class="chips">${items.map(([v,l])=>`<button type="button" data-set="${key}" data-v="${v}" class="${String(ui[key])===String(v)?'on':''}">${l}</button>`).join('')}</div>`;
   const banks=Object.entries(heads()).filter(([,v])=>v[1]==='bank').map(([key,v])=>`<option value="${esc(key)}" ${d.bank===key?'selected':''}>${esc(v[0])}</option>`).join('');
-  return `<form class="card" id="form" style="max-width:520px;margin:auto"><h3>${ui.edit?'Edit entry':'New entry'}</h3>
-  ${ui.edit?'':seg('kind',[['R','Receipt (income)'],['P','Payment (expense)'],['T','Cash ↔ Bank']])}
-  <label>Date<input type="date" id="d" value="${esc(d.d||today)}" required></label>
-  ${T?`<label>Type<select id="dir"><option value="P">Deposit cash into bank</option><option value="R" ${d.dir==='R'?'selected':''}>Withdraw cash from bank</option></select></label><label>Bank<select id="bank">${banks}</select></label>`
-  :`<label>Account head<select id="h">${headOpts(d.h||(k==='R'?'diary':'contingent'),k==='R'?['income','liability','asset','bank']:['expense','asset','liability','bank'])}</select></label>
-  ${k==='R'&&!ui.edit&&!ui.bulk?`<label>Diary society / member (for diary collections)<select id="m"><option value="">-</option>${parties(Math.max(DV.year,0)).sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
-  ${ui.edit?'':seg('mode',[['cash','Cash'],['bank','Bank / Cheque / UPI']])+seg('bulk',[[false,'Single'],[true,'Many names at once']])}
+  const tiles=Object.entries(heads()).filter(([,v])=>v[1]===main).map(([key,v])=>`<button type="button" data-head="${esc(key)}" class="${key===h?'on':''}" aria-pressed="${key===h}"><i>${ICONS[key]||'🏷️'}</i>${esc(v[0])}</button>`).join('');
+  const rest=others.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([key,v])=>`<option value="${esc(key)}" ${key===h?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
+  const day=(v,l)=>`<button type="button" data-day="${v}" class="${date===v?'on':''}">${l}</button>`;
+  const yesterday=iso(new Date(Date.now()-864e5));
+  const tod=between(today,today),total=s=>tod.filter(e=>e.s===s).reduce((t,e)=>t+amt(e),0);
+  const recent=all().slice().sort((a,b)=>String(b.d).localeCompare(a.d)||String(b.id).localeCompare(a.id)).slice(0,6);
+  return `<div class="entry kind-${k}">
+  ${ui.edit?'':`<div class="sum"><div><span>Cash in hand</span><b>₹${fmt(cashAt('9999',true))}</b></div><div><span>Today in</span><b class="in">₹${fmt(total('R'))}</b></div><div><span>Today out</span><b class="out">₹${fmt(total('P'))}</b></div></div>`}
+  <form class="card" id="form">${ui.edit?'<h3>Edit entry</h3>':`<div class="kinds">${[['R','↓ Money In','Receipt'],['P','↑ Money Out','Payment'],['T','⇄ Transfer','Cash ↔ Bank']].map(([v,l,m])=>`<button type="button" data-set="kind" data-v="${v}" class="${k===v?'on':''}"><b>${l}</b><small>${m}</small></button>`).join('')}</div>`}
+  ${ui.bulk&&!T&&!ui.edit?'':`<label class="amount">Amount<span><em>₹</em><input type="number" id="a" inputmode="decimal" min="0.01" step="0.01" placeholder="0" value="${esc(d.a)}" required></span></label>`}
+  ${T?`<label>What are you doing?<select id="dir"><option value="P">Deposit cash into bank</option><option value="R" ${d.dir==='R'?'selected':''}>Withdraw cash from bank</option></select></label><label>Bank<select id="bank">${banks}</select></label>`
+  :`<h4>${k==='R'?'Received for':'Spent on'}</h4><div class="tiles">${tiles}</div><input type="hidden" id="h" value="${esc(h)}">
+  <label>Other account<select id="otherh"><option value="">${inMain?'- choose only if not listed above -':'-'}</option>${rest}</select></label>
+  ${k==='R'&&!ui.edit&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${parties(Math.max(DV.year,0)).sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
+  ${ui.edit?'':`<h4>${k==='R'?'Received by':'Paid by'}</h4>`+chips('mode',[['cash','💵 Cash'],['bank','🏦 Bank / Cheque / UPI']])}
   ${ui.mode==='bank'&&!ui.edit?`<label>Bank<select id="bank">${banks}</select></label>`:''}`}
+  <h4>Date</h4><div class="chips">${day(today,'Today')}${day(yesterday,'Yesterday')}<input type="date" id="d" aria-label="Date" value="${esc(date)}" required></div>
   ${ui.bulk&&!T&&!ui.edit?`<label>One per line: name then amount<textarea id="lines" placeholder="Kavali PACS 1500">${esc(d.lines)}</textarea></label>`
-  :`<label>Amount ₹<input type="number" id="a" inputmode="decimal" min="0.01" step="0.01" value="${esc(d.a)}" required></label>
-  <label>Particulars<input id="p" list="names" value="${esc(d.p)}" placeholder="Member / society / details"></label><datalist id="names">${[...new Set(all().map(e=>e.p))].map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`}
-  <div class="row"><button class="pri" style="flex:1">Save</button>${ui.edit?'<button type="button" data-act="cancel">Cancel</button>':''}</div></form>`;
+  :`<label>Note / name<input id="p" list="names" value="${esc(d.p)}" placeholder="Member, society or details"></label><datalist id="names">${[...new Set(all().map(e=>e.p))].map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`}
+  ${T||ui.edit?'':`<p><button type="button" class="link" data-set="bulk" data-v="${!ui.bulk}">${ui.bulk?'← Single entry':'+ Add many names at once'}</button></p>`}
+  <div class="save"><button class="pri">${ui.edit?'Update':k==='R'?'Save money in':k==='P'?'Save money out':'Save transfer'}</button>${ui.edit?'<button type="button" data-act="cancel">Cancel</button>':''}</div></form>
+  ${ui.edit||!recent.length?'':`<div class="card"><h3>Recent entries</h3><ul class="recent">${recent.map(e=>`<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)}${num(e.b)?' · Bank':''}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${e.d>cfg.lock?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`).join('')}</ul><p><a href="#daybook">See all in Day Book →</a></p></div>`}</div>`;
 },
 daybook(){
   const es=between(ui.from,ui.to);
@@ -248,7 +253,9 @@ document.addEventListener('click',async ev=>{
     t.disabled=false;return;
   }
   if(t.dataset.tab||t.dataset.dact||t.dataset.party||t.dataset.collect) return;
-  if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
+  if(t.dataset.head){keep();ui.draft.h=t.dataset.head;render()}
+  else if(t.dataset.day){keep();ui.draft.d=t.dataset.day;render()}
+  else if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
   else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e)};location.hash='add';render()}
   else if(t.dataset.del){
     if(t.textContent!=='Sure?'){t.textContent='Sure?';setTimeout(()=>t.textContent='✕',3000);return}
@@ -317,6 +324,8 @@ document.addEventListener('change',async ev=>{
       for(const x of keys) ui.pick[t.checked?'add':'delete'](x);
       t.blur();render();
     }
+    else if(t.id==='otherh'){if(t.value){keep();ui.draft.h=t.value;t.blur();render()}}
+    else if(t.id==='d'&&view()==='add'){keep();render()}
     else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
     else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});toast('Saved')}
     else if(t.id==='lock'){await setCfg({lock:t.value});toast(t.value?'Locked':'Unlocked')}
