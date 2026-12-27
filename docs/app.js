@@ -177,11 +177,18 @@ function render(){
   $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
   $('main').innerHTML=V[v]();
 }
+// Typed or picked but not yet saved: the field no longer matches what the page was drawn with.
+const changed=el=>el.type==='checkbox'?el.checked!==el.defaultChecked
+  :el.tagName==='SELECT'?([...el.options].some(o=>o.defaultSelected)?!el.options[el.selectedIndex]?.defaultSelected:el.selectedIndex>0)
+  :el.value!==el.defaultValue;
+const clean=el=>{el.defaultValue=el.value};
+// New data arrived in the background: never redraw over what the user is filling in.
 function refresh(){
   if(!ready) return;
   const a=document.activeElement;
-  if(a&&$('main').contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){keep();refresh.later=1;return}
-  render();
+  const busy=(a&&$('main').contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))||[...$('main').querySelectorAll('input,textarea,select')].some(changed);
+  if(busy){keep();refresh.later=1;return}
+  refresh.later=0;render();
 }
 function keep(){if($('form'))for(const el of $('form').querySelectorAll('input,select,textarea'))ui.draft[el.id]=el.value}
 
@@ -333,8 +340,8 @@ document.addEventListener('change',async ev=>{
     else if(t.id==='otherh'){if(t.value){keep();ui.draft.h=t.value;t.blur();render()}}
     else if(t.id==='d'&&view()==='add'){keep();render()}
     else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
-    else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});toast('Saved')}
-    else if(t.id==='lock'){await setCfg({lock:t.value});toast(t.value?'Locked':'Unlocked')}
+    else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});clean(t);toast('Saved')}
+    else if(t.id==='lock'){await setCfg({lock:t.value});clean(t);toast(t.value?'Locked':'Unlocked')}
     else if(t.id==='imp'&&t.files[0]){
       const j=JSON.parse(await t.files[0].text());
       toast('Importing: settings… keep this tab open',true);

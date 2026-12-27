@@ -247,10 +247,10 @@ document.addEventListener('submit',async ev=>{
   }catch(e){b.disabled=false;fail(e)}
 });
 document.addEventListener('change',async ev=>{
-  const {dv,dc,slab,col,scope}=ev.target.dataset,v=ev.target.value;
+  const el=ev.target,{dv,dc,slab,col,scope}=el.dataset,v=el.value;
   try{
     if(slab){const list=kitOf(scope);list[+slab][+col]=num(v);await setKit(scope,list)}
     else if(dv){if(dv==='year')DV.ny=null;DV[dv]=dv==='year'?+v:v;render()}
-    else if(dc){editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});toast('Saved')}
-  }catch(e){fail(e)}
+    else if(dc){editPass='';await setCfg({diary:{...cfg.diary,[DV.year]:{...dcfg(DV.year),[dc]:dc==='kit'?v:num(v)}}});clean(el);toast('Saved')}
+  }catch(e){fail(e);if(dc||slab)render()}
 });

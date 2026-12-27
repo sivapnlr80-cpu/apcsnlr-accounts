@@ -58,10 +58,12 @@ document.addEventListener('change',async ev=>{
   if(!id||!diary[id]) return;
   const old=diary[id],due=Math.max(0,num(ev.target.value)),cur=parties(DV.year).find(r=>r.id===id);
   const r={...old,due,...autoKit(old.t,due,dcfg(DV.year).kit),sub:cur.sub};
-  const show=x=>{for(const f of ['s','bg','po','bag']){const i=document.querySelector(`[data-qty="${CSS.escape(id)}"][data-k="${f}"]`);if(i)i.value=num(x[f])}if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
+  const show=x=>{for(const f of ['s','bg','po','bag']){const i=document.querySelector(`[data-qty="${CSS.escape(id)}"][data-k="${f}"]`);if(i){i.value=num(x[f]);clean(i)}}if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
+  const box=ev.target;
   diary[id]=r;show(r);
   try{
     await saveParties([r]);
+    clean(box);
     const short=stockLeft(r.y,rows_(r.y)).filter(x=>x[2]<0).map(x=>x[0]);
     toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
     refresh();

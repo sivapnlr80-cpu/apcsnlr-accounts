@@ -104,7 +104,9 @@ document.addEventListener('change',async ev=>{
   const strip=()=>{if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
   strip();
   try{
+    const box=ev.target;
     await saveParties([r]);
+    clean(box);
     const short=stockLeft(r.y,rows_(r.y)).filter(x=>x[2]<0).map(x=>x[0]);
     toast(short.length?`Saved. Stock is short: ${short.join(', ')}`:'Saved');
     refresh();
