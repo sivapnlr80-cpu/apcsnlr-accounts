@@ -464,7 +464,7 @@ async function api(action,body={}){
   if(writes) toast('Saving…',true);
   const j=await post(action,{action,...(device?{device}:{token}),...body});
   if(writes) $('msg').style.display='none';
-  if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout();throw Error('sign in again')}
+  if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout(true);throw Error('sign in again')}
   if(j.error){if(j.error==='Wrong passphrase')editPass='';throw Error(j.error)}
   return j;
 }
@@ -515,15 +515,28 @@ function load(){
 // After a change, read again even if a read was already on the way.
 const reload=()=>(loading||Promise.resolve()).catch(()=>{}).then(load);
 const logIn=()=>api('login').then(j=>sessionStorage.setItem('sid',j.sid||'')).catch(()=>{});
-function logout(){
+const HOME='https://connectcoops.sivapnlr80.workers.dev/';
+function logout(expired){
   const sid=sessionStorage.getItem('sid');
   if(sid) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'logout',sid}),keepalive:true}).catch(()=>{});
-  sessionStorage.removeItem('sid');localStorage.removeItem(SAVED);
+  sessionStorage.removeItem('sid');sessionStorage.removeItem('seen');localStorage.removeItem(SAVED);
   token='';key=null;rows={};ready=false;sessionStorage.removeItem('t');
   window.google?.accounts.id.disableAutoSelect();
-  location.reload();
+  // Sign out goes to the home page; an expired sign-in stays here to sign in again.
+  if(expired===true) location.reload(); else location.replace(HOME);
 }
-function bump(){clearTimeout(idle);if(token||device)idle=setTimeout(logout,15*60e3)}
+// Signs out after 5 idle minutes. The time of the last activity is checked too, because a
+// sleeping phone or a background tab can hold the timer back.
+const IDLE=5*60e3;
+let seen=+sessionStorage.getItem('seen')||0;
+function bump(){
+  if(!(token||device)) return;
+  const now=Date.now();
+  if(seen&&now-seen>=IDLE) return logout();
+  if(now-seen<1000) return;
+  seen=now;sessionStorage.setItem('seen',now);
+  clearTimeout(idle);idle=setTimeout(logout,IDLE);
+}
 const boot=()=>load().catch(e=>{if(ready)return toast('Could not refresh: '+e.message+'. Showing saved data.',true);$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
 // Google's sign-in script loads on its own so a slow answer does not hold up the app.
 const gsi=new Promise((ok,no)=>{if(window.google?.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.append(s)});
@@ -531,16 +544,17 @@ window.addEventListener('DOMContentLoaded',()=>{
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   const init=()=>google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn();boot()}});
-  if(token){bump();boot();gsi.then(init).catch(()=>{})}
+  if(token){if(seen&&Date.now()-seen>=IDLE)return logout();seen=0;bump();boot();gsi.then(init).catch(()=>{})}
   else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;gsi.then(()=>{init();if($('gbtn'))google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}).catch(()=>{if($('gbtn'))$('gbtn').textContent='Google sign-in did not load. Check the network and reload.'})}
   setInterval(()=>{if((ready||stale)&&!document.hidden)load().catch(()=>{})},60000);
 });
-for(const n of ['click','keydown','touchstart']) document.addEventListener(n,bump,{passive:true});
+for(const n of ['click','keydown','touchstart','input','mousemove','scroll']) document.addEventListener(n,bump,{passive:true,capture:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)bump()});
 
 document.querySelectorAll('header img').forEach(img => {
   img.tabIndex = 0;
   img.title = 'Home';
   img.setAttribute('role', 'link');
-  img.onclick = () => location.href = 'https://connectcoops.sivapnlr80.workers.dev/';
+  img.onclick = () => location.href = HOME;
   img.onkeydown = e => { if (e.key === 'Enter') img.onclick(); };
 });

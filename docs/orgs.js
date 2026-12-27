@@ -16,7 +16,9 @@ const rank=(list,v)=>{const i=list.indexOf(v);return i<0?list.length:i};
 const orgOrder=(a,b)=>a.t==='member'&&b.t==='member'?rank(OFFICES.map(o=>o[1]),a.sub)-rank(OFFICES.map(o=>o[1]),b.sub)
   :a.t==='society'&&b.t==='society'?rank(Object.keys(DIVS),a.div)-rank(Object.keys(DIVS),b.div)||rank(DIVS[a.div]||[],a.sub)-rank(DIVS[a.div]||[],b.sub):0;
 // Societies follow the due-wise table; a member with a due gets the year's member rule.
-const autoKit=(t,due,c)=>{const none={s:0,bg:0,po:0,bag:0};if(!(due>0))return none;if(t==='member'){const [s,bg,po,bag]=c.mk;return{s,bg,po,bag}}return slabs(c.kit).some(x=>due>=x[0])?kitFor(due,c.kit):none};
+// Nothing is filled in for an item until stock of it has been added for that year.
+const ruleKit=(t,due,c)=>{const none={s:0,bg:0,po:0,bag:0};if(!(due>0))return none;if(t==='member'){const [s,bg,po,bag]=c.mk;return{s,bg,po,bag}}return slabs(c.kit).some(x=>due>=x[0])?kitFor(due,c.kit):none};
+const autoKit=(t,due,c)=>{const k=ruleKit(t,due,c),have={s:c.rs,bg:c.rb,po:c.rp,bag:c.rg};return Object.fromEntries(Object.entries(k).map(([f,v])=>[f,num(have[f])>0?v:0]))};
 
 // A society or member with a due but nothing entered gets the diaries the rule gives for that due.
 const filled=r=>(r.t==='society'||r.t==='member')&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag))?{...r,...autoKit(r.t,num(r.due),dcfg(r.y))}:r;

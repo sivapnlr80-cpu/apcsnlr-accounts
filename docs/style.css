@@ -120,3 +120,9 @@ table.cost{width:auto;min-width:320px;margin:10px 0 0 auto}.regview .sign{displa
 @media screen and (max-width:700px){.stockbar{top:0}.scroll.list table.reg{width:max-content;min-width:100%}.list .reg td:nth-child(2){min-width:130px;max-width:160px}}
 .list .reg{font-size:12px}.list input[data-qty]{width:44px;padding:4px}.list .reg th,.list .reg td{padding:3px}.list .reg td.act{white-space:normal;text-align:center;min-width:76px}.list .reg td.act button{margin:1px;padding:2px 6px}
 .list input[data-due]{width:66px;min-height:34px;padding:4px;text-align:right}.dtabs{overflow-x:auto;background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:4px}.dtabs button{border:0;background:none;white-space:nowrap}.dtabs button.on{background:var(--ac);color:var(--card);font-weight:700}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}
+.opts button{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-content:center;text-align:left;padding:12px;border-radius:12px}
+.opts span{grid-row:span 2;align-self:center;font-size:22px}.opts b{font-size:14px}.opts small{color:var(--mu);font-size:12px;line-height:1.35}
+.opts button:hover{border-color:var(--ac)}.opts button.on{border-color:var(--ac);box-shadow:inset 0 0 0 2px var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--card))}
+@media(max-width:700px){.opts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.opts button{column-gap:6px;padding:9px 8px}.opts span{font-size:18px}.opts b{font-size:13px}.opts small{font-size:11px}}
+@media(max-width:700px){table:has([data-slab]) th,table:has([data-slab]) td{padding:4px 2px}input[data-slab]{width:44px;padding:4px}input[data-slab][data-col="0"]{width:62px}table:has([data-slab]) td button{min-width:30px;padding:2px}}
