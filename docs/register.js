@@ -99,7 +99,7 @@ function listView(y,L){
 document.addEventListener('change',async ev=>{
   const {qty,k}=ev.target.dataset;
   if(!qty||!diary[qty]) return;
-  const old=diary[qty],v=Math.max(0,Math.floor(num(ev.target.value))),r={...old,[k]:v};
+  const old=filled(diary[qty]),v=Math.max(0,Math.floor(num(ev.target.value))),r={...old,[k]:v};
   ev.target.value=v;diary[qty]=r;
   const strip=()=>{if($('stockstrip'))$('stockstrip').innerHTML=stockStrip(DV.year)};
   strip();

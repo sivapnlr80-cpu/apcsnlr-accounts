@@ -2,7 +2,7 @@ const DV={year:+today.slice(0,4),tab:'abstract',div:'',q:'',edit:null};
 let diary={};
 VIEWS.diary='Diary';
 const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',...(cfg.diary||{})[y]});
-const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
+const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
 const collected=()=>{const m={};for(const e of all())if(e.m&&e.s==='R')m[e.m]=(m[e.m]||0)+amt(e);return m};
 // Old balance = arrears not yet covered by "Old" receipts; "received before app" goes against arrears first.
 const rows_=y=>{
@@ -143,7 +143,7 @@ document.addEventListener('click',async ev=>{
     else if(dact==='addsociety'){DV.edit={t:'society',div:DV.office.split('|')[0],sub:'',y:DV.year,due:0};render()}
     else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(move){DV.move=move;render()}
-    else if(party){DV.edit={...diary[party]};render()}
+    else if(party){DV.edit={...filled(diary[party])};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
       ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';

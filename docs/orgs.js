@@ -18,6 +18,9 @@ const orgOrder=(a,b)=>a.t==='member'&&b.t==='member'?rank(OFFICES.map(o=>o[1]),a
 // Societies follow the due-wise table; a member with a due gets one big diary, poster and bag.
 const autoKit=(t,due,kit)=>{const none={s:0,bg:0,po:0,bag:0};if(!(due>0))return none;if(t==='member')return{s:0,bg:1,po:1,bag:1};return slabs(kit).some(x=>due>=x[0])?kitFor(due,kit):none};
 
+// A society or member with a due but nothing entered gets the diaries the rule gives for that due.
+const filled=r=>(r.t==='society'||r.t==='member')&&num(r.due)>0&&!(num(r.s)+num(r.bg)+num(r.po)+num(r.bag))?{...r,...autoKit(r.t,num(r.due),dcfg(r.y).kit)}:r;
+
 // Add / edit form: pick the office, or the division and sub-division, from the fixed lists.
 function orgFields(e,R){
   const opt=(list,sel)=>list.map(v=>`<option ${v===sel?'selected':''}>${esc(v)}</option>`).join('');
