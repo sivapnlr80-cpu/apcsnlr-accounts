@@ -22,6 +22,8 @@ function doPost(ev) {
       withLock(() => endLogin(req.sid));
       return reply({ ok: true });
     }
+    // Public: the home page shows these to visitors who are not signed in.
+    if (req.action === 'events') return reply({ events: getConfig().events || [] });
     const email = req.device ? deviceEmail(req.device) : verify(req.token);
     const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
@@ -216,6 +218,13 @@ function decrypt(req, email) {
   audit(email, 'config', 'encryption off');
 }
 
+// Events are shown publicly, so only these fields are kept, at limited length.
+function cleanEvents(list) {
+  if (!Array.isArray(list) || list.length > 50) throw new Error('Keep 50 events or fewer');
+  const text = (v, n) => String(v || '').slice(0, n);
+  return list.map((x) => ({ id: text(x.id, 40), d: /^\d{4}-\d\d-\d\d$/.test(x.d) ? x.d : '', t: text(x.t, 120), n: text(x.n, 300) }));
+}
+
 function getConfig() {
   const out = {};
   sheet('Config').getDataRange().getValues().slice(1).forEach((r) => (out[r[0]] = JSON.parse(r[1])));
@@ -251,7 +260,8 @@ function saveConfig(patch, email) {
   const sh = sheet('Config');
   const keys = sh.getDataRange().getValues().map((r) => r[0]);
   Object.keys(patch).forEach((k) => {
-    if (['open', 'heads', 'lock', 'enc', 'diary'].indexOf(k) < 0) return;
+    if (['open', 'heads', 'lock', 'enc', 'diary', 'events'].indexOf(k) < 0) return;
+    if (k === 'events') patch[k] = cleanEvents(patch[k]);
     if (k === 'enc' && (keys.indexOf('enc') >= 0 || sheet('Entries').getLastRow() > 1 || sheet('Diary').getLastRow() > 1)) throw new Error('Encryption cannot be changed');
     const i = keys.indexOf(k);
     const row = [k, safe(JSON.stringify(patch[k]))];

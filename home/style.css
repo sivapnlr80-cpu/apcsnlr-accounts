@@ -34,7 +34,7 @@ header b{grid-area:3/1/4/4;font-size:11px}header small{grid-area:4/1/5/4;font-si
 header img:first-child{height:clamp(64px,16vw,170px)}
 @media screen and (max-width:700px){header img:first-child{height:clamp(78px,23vw,120px)}header img{max-width:26vw;object-fit:contain}}
 nav span a{display:inline-block;padding:6px 10px;color:#1565c0;font-weight:700;font-size:16px}
-@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr);gap:0}.flag{order:1}}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr);gap:0}.side{order:1}}
 .people{gap:20px}figure{width:160px}
 @media(max-width:700px){figure{width:calc(50% - 10px)}}
 .cols .flag{margin-bottom:20px}
@@ -52,3 +52,28 @@ h3{font-size:19px;margin-bottom:14px}
 figure{max-width:135px;font-size:13px}figcaption b{font-size:13.5px}
 @media(max-width:700px){header{padding:6px}header h1{font-size:13px}header img,header img:first-child{height:auto;width:19vw}figure{max-width:140px}figcaption b{font-size:min(13.5px,3.6vw)}.flag img,.flag canvas{max-width:260px}}
 nav>a span{color:#1565c0;font-weight:700;font-size:16px;text-decoration:underline;padding:6px 0}
+.side{display:flex;flex-direction:column;min-width:0}
+.cols .side section{margin-bottom:16px}
+.events{padding:0;overflow:hidden}.cols .side .events{padding:0}
+.events h3{margin:0;padding:12px;background:var(--navy);color:#fff;border-bottom:4px solid var(--gold)}
+.ticker{height:320px;overflow:hidden;cursor:pointer;-webkit-mask-image:linear-gradient(transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(transparent,#000 8%,#000 92%,transparent)}
+.ticker ul{list-style:none;padding:0 14px}
+.ticker li{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #e6e8f0;text-align:left}
+.ticker .date{flex:none;width:62px;padding:6px 2px;border-radius:10px;background:#eef1fb;color:var(--navy);text-align:center;line-height:1.2}
+.ticker .date b{display:block;font-size:22px}.ticker .date span{font-size:10.5px}
+.ticker h4{font-size:15px;color:var(--navy);overflow-wrap:anywhere}.ticker p{font-size:13px;color:#626b85;overflow-wrap:anywhere;white-space:pre-line}
+.ticker li>div{min-width:0}
+.ticker .run{animation:rise linear infinite}
+.ticker:hover .run,.ticker.paused .run{animation-play-state:paused}
+@keyframes rise{to{transform:translateY(-50%)}}
+@media(prefers-reduced-motion:reduce){.ticker{overflow:auto;height:auto;max-height:320px}}
+dialog{margin:auto;width:min(340px,calc(100% - 32px));padding:26px 22px;border:0;border-top:6px solid var(--gold);border-radius:16px;text-align:center;color:var(--navy);box-shadow:0 20px 50px #14256b55}
+dialog::backdrop{background:#0b1440b3}
+dialog .icon{font-size:46px;line-height:1.2}dialog h3{margin:8px 0}dialog p{color:#626b85;font-size:14px}
+dialog button{margin-top:18px;padding:10px 34px;border:0;border-radius:10px;background:var(--navy);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+/* The three blocks always share one line and shrink with the screen. */
+nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.8vw,16px);margin:clamp(12px,2.5vw,20px) 0}
+nav>a,nav>div{display:flex;flex-direction:column;justify-content:space-between;align-items:center;min-width:0;padding:clamp(10px,2vw,16px) clamp(4px,1.6vw,14px);font-size:clamp(12px,2.1vw,17px);line-height:1.35;overflow-wrap:break-word}
+nav>a span,nav span{font-size:clamp(11.5px,2vw,16px)}nav span a{padding:6px clamp(2px,1vw,10px);font-size:inherit}nav i{font-style:normal}
+@media(max-width:600px){nav span i{display:none}nav span a{display:block;padding:5px 0}}
+@media(min-width:601px){nav span{white-space:nowrap}nav>div span{font-size:clamp(11px,1.6vw,15px)}nav span a{padding:6px 2px}}
