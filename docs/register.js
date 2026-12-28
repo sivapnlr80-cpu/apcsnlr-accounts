@@ -36,16 +36,15 @@ function abstractPart(y,R,c,edit){
     +tr([th('BALANCE AVAILABLE :-','colspan="5"'),...have.map((v,i)=>fmt(v-used[i])),'','','',''],'b'))
   +`<table class="reg cost"><tbody>${sumLine(`Small ${fmt(small)} @ Rs.${fmt(cs)}`,small*cs)}${sumLine(`Big ${fmt(big)} @ Rs.${fmt(cb)}`,big*cb)}${sumLine('APJAC / other share',share)}${sumLine('TOTAL :-',cost,'b')}${paid.map(e=>sumLine('Paid '+dmy(e.d),(e.s==='P'?1:-1)*amt(e))).join('')}${sumLine('Balance',cost-paidSum,'b')}</tbody></table>`+signs();
 }
+// One page for each sub-division; the division's grand total stands on the last one.
 function divisionPart(y,div,list){
-  let body='';
-  for(const [sub,a] of Object.entries(group(list,r=>r.sub))){
-    body+=wide(11,`Name of the Sub-Division:- ${esc(sub.toUpperCase())}`,'h')
-      +a.map((r,i)=>tr([i+1,esc(r.n),fmt(r.arr),fmt(r.due),fmt(r.tot),...counts([r]),'',r.rec?fmt(r.rec):''],'sg')).join('')
-      +tr(['','Sub-Total :-',...money3(a),...counts(a),'',fmt(sum(a,'rec'))],'b');
-  }
-  return `<h3>Name of the Division :- ${esc(div.toUpperCase())}</h3>`+grid([4,23,8,8,8,4.5,4,5,4,23.5,8],
+  const subs=Object.entries(group(list,r=>r.sub));
+  return subs.map(([sub,a],n)=>`<h3>Name of the Division :- ${esc(div.toUpperCase())}</h3>`+grid([4,23,8,8,8,4.5,4,5,4,23.5,8],
     [[th('Sl. No.','rowspan="2"'),th('Name of the Society','rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Small','Big','Poster','Bag']],
-    body+tr(['','Grand Total :-',...money3(list),...counts(list),'',fmt(sum(list,'rec'))],'b'));
+    wide(11,`Name of the Sub-Division:- ${esc(sub.toUpperCase())}`,'h')
+      +a.map((r,i)=>tr([i+1,esc(r.n),fmt(r.arr),fmt(r.due),fmt(r.tot),...counts([r]),'',r.rec?fmt(r.rec):''],'sg')).join('')
+      +tr(['','Sub-Total :-',...money3(a),...counts(a),'',fmt(sum(a,'rec'))],'b')
+      +(n===subs.length-1?tr(['','Grand Total :-',...money3(list),...counts(list),'',fmt(sum(list,'rec'))],'b'):'')));
 }
 function officePart(y,office,a){
   return `<h3>Name of the Office :- ${esc(office)}</h3>`+grid([4,23,8,8,8,6,5.5,5.5,23,9],
@@ -63,7 +62,7 @@ function salePart(y,list){
 function registerParts(y,edit){
   const R=rows_(y),extra=R.filter(isExtra),offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
   return [['abstract','Abstract',[abstractPart(y,R,dcfg(y),edit)]],
-    ...Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>['div:'+d,d+' Division societies',[divisionPart(y,d,a)]]),
+    ...Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>['div:'+d,d+' Division societies',divisionPart(y,d,a)]),
     ...(offices.length?[['off','Offices & members',[offices.map(([o,a])=>officePart(y,o,a)).join('')]]]:[]),
     ...(extra.length?[['sale','Sale & Free',[salePart(y,extra)]]]:[])];
 }
