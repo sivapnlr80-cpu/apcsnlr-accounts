@@ -1,9 +1,10 @@
 // AI for the Coop Audit Desk: Cloudflare's own open models, free up to its daily allocation and without a key.
+// When that allocation is finished and the secret GEMINI_API_KEY is set, Google's free Gemini tier reads instead.
 // If the secret ANTHROPIC_API_KEY is set, Claude is used instead; the key never reaches a browser.
 // Every request is first checked, and counted, by the Apps Script backend.
 const SITE = 'https://sivapnlr80-cpu.github.io';
 const API = 'https://script.google.com/macros/s/AKfycbxyQzDauaY3bC4_fXiYxuA8F2gFYH0Zm_0vJ47WzJtNCi1S-wpC6DcG5arB3Lwaulft/exec';
-const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST', 'access-control-max-age': '86400', vary: 'Origin' };
+const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST', 'access-control-max-age': '86400', 'access-control-expose-headers': 'x-reader', vary: 'Origin' };
 const json = (body, status = 200) => Response.json(body, { status, headers: { ...CORS, 'cache-control': 'no-store' } });
 const MAX = 12e6;
 
@@ -44,18 +45,38 @@ function metered(src, ctx, session, rate, guessIn) {
     cancel(why) { over(); return rd.cancel(why); },
   });
 }
+// Free models of GEMINI_MODEL in turn: each has its own daily limit. Null when none of them answers.
+async function gemini(env, messages, retry) {
+  let busy = false;
+  for (const model of String(env.GEMINI_MODEL || '').split(',').map((m) => m.trim()).filter(Boolean)) {
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GEMINI_API_KEY },
+        body: JSON.stringify({ model, messages, stream: true, max_tokens: 32000, reasoning_effort: 'low', temperature: retry ? 0.4 : 0 }),
+      });
+      if (res.ok) return new Response(res.body, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-reader': 'Gemini' } });
+      const why = (await res.text()).slice(0, 600);
+      console.log('Gemini error', model, res.status, why);
+      if (res.status === 401 || res.status === 403 || /api key/i.test(why)) return json({ error: 'key' }, 502);
+      if (res.status >= 500) busy = true;
+    } catch (e) { console.log('Gemini error', model, String(e.message).slice(0, 200)); busy = true; }
+  }
+  return busy ? json({ error: 'busy' }, 502) : null;
+}
 const AGAIN = '\nAn earlier answer to this request was not valid JSON or never ended. Give one short, complete, valid JSON object and stop. At most 3 issues.';
 async function openModel(env, ctx, session, { use, text, max, retry }, images) {
   if (retry === true) text += AGAIN;
   const { model, rate, extra } = Object.hasOwn(OPEN, use) ? OPEN[use] : OPEN.read;
+  const messages = [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }];
   try {
-    const out = await env.AI.run(model, { messages: [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }], max_tokens: Math.min(16000, Math.max(1000, Number(max) || 16000)), temperature: retry === true ? 0.4 : 0, stream: true, ...extra });
+    const out = await env.AI.run(model, { messages, max_tokens: Math.min(16000, Math.max(1000, Number(max) || 16000)), temperature: retry === true ? 0.4 : 0, stream: true, ...extra });
     return new Response(metered(out, ctx, session, rate, (text.length + CARE.length) / 4 + images.length * 2000), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   } catch (e) {
     console.log('Open model error', model, String(e.message).slice(0, 300));
     if (!/4006|daily free allocation|neurons/i.test(e.message)) return json({ error: 'busy' }, 502);
     ctx.waitUntil(tell(session, { full: true }));
-    return json({ error: 'limit' }, 429);
+    return (env.GEMINI_API_KEY && await gemini(env, messages, retry === true)) || json({ error: 'limit' }, 429);
   }
 }
 
@@ -92,7 +113,7 @@ export default {
   async fetch(request, env, ctx) {
     if (new URL(request.url).pathname !== '/api/ai') return env.ASSETS.fetch(request);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (request.method === 'GET') return json({ on: !!env.ANTHROPIC_API_KEY, open: !!env.AI });
+    if (request.method === 'GET') return json({ on: !!env.ANTHROPIC_API_KEY, open: !!env.AI, backup: !!env.GEMINI_API_KEY });
     return request.method === 'POST' ? ask(request, env, ctx) : json({ error: 'Not allowed' }, 405);
   },
 };

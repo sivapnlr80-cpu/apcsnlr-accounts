@@ -49,7 +49,7 @@ const db = { collection: p => { const path = short(p); return { get: async () =>
 
 // ---------- AI
 const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
-async function ask(input, { images = [], signal, use, max, again: retry } = {}) {
+async function ask(input, { images = [], signal, use, max, note, again: retry } = {}) {
   const pics = await Promise.all(images.map(b64)); let res;
   try {
     for (;;) {
@@ -57,6 +57,7 @@ async function ask(input, { images = [], signal, use, max, again: retry } = {}) 
       if (res.status !== 401) break; if (s === session) await again();
     }
     if (!res.ok) { const e = (await res.json().catch(() => ({}))).error; throw fail({ limit: 'day_limit', busy: 'rate_limited', key: 'key', off: 'sampling_disabled' }[e] || 'server', 'The reading service did not answer. Try again.'); }
+    if (note) note.by = res.headers.get('x-reader') || '';
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '', out = '', stop = '';
     for (;;) {
       const { done, value } = await rd.read(); if (done) break; buf += value; const lines = buf.split('\n'); buf = lines.pop();
@@ -83,7 +84,7 @@ function mend(t) {
   const r = val(false); if (/["\d]/.test(t.slice(i))) bad(); return r;
 }
 const readJson = t => { const i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { } try { const r = mend(t); r.mended = true; return r; } catch (e) { throw fail('invalid_json', String(e.message).replace(/\s+/g, ' ')); } };
-const sample = { get open() { return !!ai.open && !ai.on; }, limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { try { return readJson(await ask(input, opt)); } catch (e) { if (!['invalid_json', 'cut'].includes(e?.code)) throw e; return readJson(await ask(input, { ...opt, again: true })); } } }; // the second request is worded and set differently, or the same answer would come back
+const sample = { get backup() { return !!ai.backup && !ai.on; }, get open() { return !!ai.open && !ai.on; }, limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { try { return readJson(await ask(input, opt)); } catch (e) { if (!['invalid_json', 'cut'].includes(e?.code)) throw e; return readJson(await ask(input, { ...opt, again: true })); } } }; // the second request is worded and set differently, or the same answer would come back
 const TYPE = { json: 'application/json', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: TYPE[filename.split('.').pop()] })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); } };
 // Free reading, when the Worker has no key: the person carries the instructions to their own chat and pastes the answer back.
@@ -136,7 +137,7 @@ async function enter(j) {
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => { ai = r; return !!(r.on || r.open); }).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=10'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=11'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {
