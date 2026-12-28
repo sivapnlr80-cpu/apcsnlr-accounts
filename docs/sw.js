@@ -4,7 +4,8 @@ const CACHE='app-v1';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 async function fresh(req,cache){
-  const res=await fetch(req);
+  // The page is always checked with the server, so a new version shows at once.
+  const res=await fetch(req,req.mode==='navigate'?{cache:'no-cache'}:{});
   if(res.ok){
     // Drop older versions of the same file.
     if(new URL(req.url).search) await cache.delete(req,{ignoreSearch:true});
