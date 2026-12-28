@@ -70,3 +70,4 @@ main>details{background:var(--card);border:1px solid var(--line);border-radius:1
 .gloss{-webkit-box-decoration-break:clone;box-decoration-break:clone;background:linear-gradient(180deg,#fff 0%,#f3f8ff 30%,#b9d4ff 51%,#79aefa 52%,#cfe2ff 78%,#fff 100%);background-clip:text;-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 #0a3a8c) drop-shadow(0 3px 5px #00081fb0);font-weight:800;letter-spacing:-.015em}
 @media(forced-colors:active){.gloss{-webkit-box-decoration-break:clone;box-decoration-break:clone;background:none;color:CanvasText;filter:none}}
 @media(min-width:701px){.now>p.next,.now>p{max-width:min(54%,62ch)}}
+.sign{margin:44px 0 6px auto;width:fit-content;min-width:200px;max-width:60%;text-align:center;line-height:1.4}

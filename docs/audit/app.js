@@ -73,9 +73,14 @@ function steps() {
   main.querySelectorAll('[data-tile]').forEach(b => b.onclick = () => { if (b.dataset.tile === 'points') return go('points'); rep = b.dataset.tile; go('reports'); });
   main.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => change(z => { z.audit.skip = { ...(z.audit.skip || {}), [b.dataset.skip]: true }; }, 'Left for later'));
 }
+// The employee who signs the report.
+const BY = [['name', 'Name of the employee', 100, 'name'], ['desig', 'Designation', 100, 'organization-title'], ['hq', 'Headquarters', 100, 'off']];
+const byFields = (p, by, req = 'required') => BY.map(([k, t, n, auto]) => `<label style="margin-top:14px">${t}<input id="${p}by_${k}" data-by="${k}" ${req} maxlength="${n}" autocomplete="${auto}" value="${esc(by[k] || '')}"></label>`).join('');
+const signLines = () => { const b = st.audit.by || {}; return BY.map(([k]) => b[k]).filter(Boolean); };
 function newForm() {
-  main.innerHTML = `<h2>${cur ? 'New audit' : 'Start your first audit'}</h2><p class="mut" style="margin-top:6px">One audit is one society for one year.</p><form id="nf" class="box" style="max-width:560px"><label>Society name<input id="nname" required maxlength="140"></label><label style="margin-top:14px">Audit year<input id="nyear" required placeholder="2025-26" pattern="20[0-9]{2}-[0-9]{2}" title="Write the year as 2025-26"></label><div class="row" style="margin-top:18px"><button class="go">Start</button>${cur ? '<button type="button" id="ncancel">Cancel</button>' : ''}</div></form><section class="box" style="max-width:560px"><h3>Open a backup file</h3><p class="mut" style="margin:6px 0 12px">Continue an audit saved earlier from Records.</p><input type="file" id="nback" accept=".json,application/json" aria-label="Backup file"></section>${ready ? '' : '<p class="mut">Data is not saved in this view.</p>'}`;
-  $('nf').onsubmit = e => { e.preventDefault(); begin(blank($('nname').value.trim(), $('nyear').value.trim()), []); };
+  const by = st?.audit.by || {};
+  main.innerHTML = `<h2>${cur ? 'New audit' : 'Start your first audit'}</h2><p class="mut" style="margin-top:6px">One audit is one society for one year.</p><form id="nf" class="box" style="max-width:560px"><label>Society name<input id="nname" required maxlength="140"></label><label style="margin-top:14px">Audit year<input id="nyear" required placeholder="2025-26" pattern="20[0-9]{2}-[0-9]{2}" title="Write the year as 2025-26"></label><h3 style="margin-top:22px">Shown in the report</h3>${byFields('n', by)}<div class="row" style="margin-top:18px"><button class="go">Start</button>${cur ? '<button type="button" id="ncancel">Cancel</button>' : ''}</div></form><section class="box" style="max-width:560px"><h3>Open a backup file</h3><p class="mut" style="margin:6px 0 12px">Continue an audit saved earlier from Records.</p><input type="file" id="nback" accept=".json,application/json" aria-label="Backup file"></section>${ready ? '' : '<p class="mut">Data is not saved in this view.</p>'}`;
+  $('nf').onsubmit = e => { e.preventDefault(); begin({ ...blank($('nname').value.trim(), $('nyear').value.trim()), by: Object.fromEntries(BY.map(([k]) => [k, $('nby_' + k).value.trim()])) }, []); };
   $('nback').onchange = async e => {
     try {
       const f = e.target.files[0], x = f && f.size < 3e7 ? JSON.parse(await f.text()) : null;
@@ -315,7 +320,7 @@ UNITS (number [place: T = table, r = row, c = column, or Sheet!Cell] text):
 ${parts[i].map(u => `${u.id} [${u.at}] ${Format.shift(u.text, from, to)}`).join('\n')}
 
 Reply with only JSON: {"set":{"12":"{{r_total}}"},"why":{"40":"Number of members on 31-3-${to + 1}"},"keep":[3,5]}
-set: units whose figure or text changes and is known. Write every amount as its key in double braces, never as digits. Use a key only where its meaning and the unit's row, column and statement clearly match; this-year columns take this-year keys and last-year columns take last-year keys. A sentence keeps its wording with the figures replaced. Where last year's defects are listed, put this year's defects there: one unit for each ({{d1}}, {{d2}} and so on), an empty string for units left over, and if units run out, put the rest in the last one separated by \\n.
+set: units whose figure or text changes and is known. Write every amount as its key in double braces, never as digits. Use a key only where its meaning and the unit's row, column and statement clearly match; this-year columns take this-year keys and last-year columns take last-year keys. A sentence keeps its wording with the figures replaced. Where last year's report names its auditor, the auditor's designation or headquarters, put this year's: {{auditor}}, {{auditor_designation}}, {{auditor_headquarters}}, if those keys are listed. Where last year's defects are listed, put this year's defects there: one unit for each ({{d1}}, {{d2}} and so on), an empty string for units left over, and if units run out, put the rest in the last one separated by \\n.
 why: units that state a fact of last year for which no key fits (members, staff, votes, loans, dates of meetings, names of officers who may have changed). Say in a few words what is needed.
 keep: units with numbers that stay the same every year (serial numbers, section and rule numbers, registration number, page numbers).
 Leave out units with no figures that need no change. Never guess.`, { cache: false, signal: prep.ctl.signal });
@@ -375,6 +380,7 @@ function reports() {
   if (rep === 'bs') { const o = bsSides(); h += `${o.partial ? `<div class="box"><b>Last year's report is needed.</b> Without it this shows only the current year's changes. The difference of ${E.fmt(o.diff)} comes from last year's balances.<div style="margin-top:10px"><button id="gu">Upload last year's report</button></div></div>` : ''}<div class="two">${side('Liabilities', o.L, [o.totL, o.openL], !o.partial)}${side('Assets', o.A, [o.totA, o.openA], !o.partial)}</div>${o.partial ? '' : tally(o.diff)}`; }
   if (rep === 'df') { const d = defects(); h += d.length ? `<table><tr><th>No.</th><th>Page</th><th>Defect</th></tr>${d.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.page)}</td><td><textarea data-df="${esc(x.id)}" id="df${i}" aria-label="Defect ${i + 1}">${esc(x.defect)}</textarea></td></tr>`).join('')}</table>` : '<p>No defects yet. Points you record as defects appear here.</p>'; if (open) h += `<p class="mut" style="margin-top:12px">${open} ${open === 1 ? 'point is' : 'points are'} still open.</p>`; }
   if (rep === 'fr') h += '<div id="full"></div>';
+  if (rep !== 'fr') h += signLines().length ? `<div class="sign">${signLines().map((x, i) => i ? `<div>${esc(x)}</div>` : `<b>${esc(x)}</b>`).join('')}</div>` : '<p class="small mut" style="margin-top:18px">Add the employee name, designation and headquarters in Records, under Shown in the report.</p>';
   h += '</section>';
   main.innerHTML = h; if (rep === 'fr') full();
   main.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { rep = b.dataset.p; draw(); });
@@ -393,6 +399,7 @@ async function excel() {
       for (let i = 0; i < len; i++) rows.push([...c(L[i]), ...c(R[i])]);
       const sum = (A, f) => E.r2(A.reduce((s, r) => s + E.num(r[f]), 0)), e = 4 + len, F = (col, v) => ({ t: 'n', v, f: `SUM(${col}5:${col}${e})` });
       rows.push(prev ? ['Total', F('B', sum(L, 'prev')), F('C', sum(L, 'amount')), 'Total', F('E', sum(R, 'prev')), F('F', sum(R, 'amount'))] : ['Total', F('B', sum(L, 'amount')), 'Total', F('D', sum(R, 'amount'))]);
+      if (signLines().length) rows.push([], [], ...signLines().map(x => [...Array(prev ? 3 : 2).fill(null), x]));
       return sheet(n, rows, prev ? [44, 16, 18, 44, 16, 18] : [46, 18, 46, 18]);
     };
     const rp = E.receiptsPayments(st), ie = ieSides(), bs = bsSides();
@@ -400,7 +407,7 @@ async function excel() {
     T('Income and Expenditure', 'Income and Expenditure Account', 'Expenditure', ie.X, 'Income', ie.I, ie.hasPrev);
     T('Balance Sheet', bs.partial ? 'Balance Sheet (incomplete: last year balances not entered)' : 'Balance Sheet', 'Liabilities', bs.L, 'Assets', bs.A, !bs.partial);
     const plain = (n, rows, w) => { const s = X.utils.aoa_to_sheet(rows); s['!cols'] = w.map(wch => ({ wch })); X.utils.book_append_sheet(wb, s, n); };
-    plain('Defect sheet', [[a.name], [`Defect sheet, ${a.year}`], [], ['No.', 'Page', 'Defect', 'Reply given'], ...defects().map((x, i) => [i + 1, x.page, x.defect, x.reply || ''])], [6, 14, 90, 50]);
+    plain('Defect sheet', [[a.name], [`Defect sheet, ${a.year}`], [], ['No.', 'Page', 'Defect', 'Reply given'], ...defects().map((x, i) => [i + 1, x.page, x.defect, x.reply || '']), ...(signLines().length ? [[], [], ...signLines().map(x => [null, null, null, x])] : [])], [6, 14, 90, 50]);
     sheet('Cash book entries', [['Date', 'Page', 'Side', 'Head', 'Particulars', 'Cash', 'Bank/Adj.', 'As written in the book'], ...E.sorted(st.pages).flatMap(p => (p.entries || []).map(e => [E.dmy(p.date), p.page, e.side === 'R' ? 'Receipt' : 'Payment', e.head, e.part, e.cash, e.bank, e.te || '']))], [12, 12, 10, 36, 50, 14, 16, 50]);
     if ((a.banks || []).length) sheet('Bank reconciliation', [['Bank', 'Bank date', 'Particulars', 'Debit', 'Credit', 'Book date', 'Book page'], ...E.reconcile(st).lines.map(x => [E.bankName(x.bank), E.dmy(x.line.date), x.line.part, x.line.dr, x.line.cr, x.hit ? E.dmy(x.hit.page.date) : 'Not in book', x.hit ? x.hit.page.page : ''])], [36, 12, 36, 16, 16, 14, 14]);
     if ((a.adj || []).length) sheet('Journal entries', [['Debit', 'Credit', 'Amount', 'Note'], ...a.adj.map(j => [j.dr, j.cr, j.amount, j.note])], [34, 34, 16, 50]);
@@ -413,6 +420,7 @@ async function excel() {
 function data() {
   const a = st.audit, heads = [...(a.heads || [])], prev = a.prev?.bs || [];
   main.innerHTML = `<h2 style="margin-bottom:6px">Records</h2><p class="mut">Everything the app has read. Correct any entry here; the reports update at once.</p>
+  <details ${signLines().length ? '' : 'open'}><summary>Shown in the report</summary><div class="ent" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${byFields('d', a.by || {}, '').replaceAll(' style="margin-top:14px"', '')}</div></details>
   <details ${openPage ? 'open' : ''} id="dp"><summary>Cash book pages (${st.pages.length})</summary>${E.sorted(st.pages).map(p => { const s = E.sums(p), c = E.r2(E.num(p.opening) + s.rc - s.pc); return `<details data-pg="${esc(p.id)}" ${openPage === p.id ? 'open' : ''} style="padding-left:12px"><summary>${esc(p.adj ? p.page : 'p.' + p.page)}, ${esc(E.dmy(p.date))} ${!p.adj && c !== E.num(p.closing) ? '<span class="bad">does not tally</span>' : ''}</summary><div class="body"></div></details>`; }).join('')}<div class="row" style="padding:12px 0"><button id="addpg">Add a page</button></div></details>
   <details id="dh"><summary>Heads (${heads.length})</summary>${heads.map((h, i) => `<div class="ent" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div>${esc(h.name)}</div><label>Type<select data-h="${i}" id="ht${i}"><option value="">Not classified</option>${Object.entries(E.TYPES).map(([k, v]) => `<option value="${k}" ${h.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${prev.length && (h.type === 'liability' || h.type === 'asset') ? `<label>Last year item<select data-m="${i}" id="hm${i}"><option value="">New item</option>${prev.filter(p => p.kind === 'other').map(p => `<option ${E.norm(h.bs || h.name) === E.norm(p.name) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}</div>`).join('')}</details>
   <details><summary>Banks (${(a.banks || []).length})</summary>${(a.banks || []).map((b, i) => `<div class="ent" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div>${esc(E.bankName(b))}<br><span class="small mut">${b.lines.length} entries</span></div>${['opening', 'closing'].map(f => `<label>${f === 'opening' ? 'Opening' : 'Closing'}<input inputmode="decimal" id="b${f}${i}" data-b="${i}" data-f="${f}" value="${esc(b[f])}"></label>`).join('')}<button data-bd="${i}">Delete</button></div>`).join('') || '<p class="mut">Upload the bank statements.</p>'}</details>
@@ -423,6 +431,7 @@ function data() {
   main.querySelectorAll('[data-pg]').forEach(d => { const fill = () => { if (d.open && !d.dataset.f) { d.dataset.f = 1; page(d); } }; d.ontoggle = () => { if (d.open) openPage = d.dataset.pg; else if (openPage === d.dataset.pg) openPage = null; fill(); }; fill(); });
   const on = (sel, ev, fn) => main.querySelectorAll(sel).forEach(x => x[ev] = () => fn(x));
   const keep = fn => { const open = [...main.querySelectorAll(':scope>details')].map(d => d.open), y = scrollY; fn(); [...main.querySelectorAll(':scope>details')].forEach((d, i) => d.open = open[i]); scrollTo(0, y); };
+  on('[data-by]', 'onchange', x => { st.audit.by = { ...(st.audit.by || {}), [x.dataset.by]: x.value.trim() }; save(); }); // not redrawn, so the next box keeps the cursor
   on('[data-h]', 'onchange', x => keep(() => change(s => { s.audit.heads[x.dataset.h].type = x.value; })));
   on('[data-m]', 'onchange', x => keep(() => change(s => { s.audit.heads[x.dataset.m].bs = x.value || '-'; })));
   on('[data-b]', 'onchange', x => keep(() => change(s => { s.audit.banks[x.dataset.b][x.dataset.f] = E.num(x.value); })));

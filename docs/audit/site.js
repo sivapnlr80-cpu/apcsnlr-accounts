@@ -103,7 +103,7 @@ async function enter(j) {
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => !!r.on).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=2'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=3'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {

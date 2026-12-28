@@ -17,6 +17,7 @@ const Format = (() => {
     const rp = E.receiptsPayments(st), ie = E.incomeExpenditure(st), bs = E.balanceSheet(st);
     const key = s => E.norm(s).replace(/ /g, '_').replace(/\W/g, '').slice(0, 60) || 'item';
     add('society', 'Society name', a.name); add('year', 'Year of audit', a.year);
+    for (const [k, n, v] of [['auditor', 'Name of the auditor this year', a.by?.name], ['auditor_designation', 'Designation of the auditor this year', a.by?.desig], ['auditor_headquarters', 'Headquarters of the auditor this year', a.by?.hq]]) if (v) add(k, n, v);
     const list = (pre, rows, f, label) => { const seen = {}; rows.forEach(r => { let k = pre + key(r.name); if (seen[k]) k += '_' + (++seen[k]); else seen[k] = 1; add(k, label + ': ' + r.name, r[f]); }); };
     list('r_', rp.R, 'amount', 'Receipt this year'); list('p_', rp.P, 'amount', 'Payment this year'); add('r_total', 'Receipts and Payments total', rp.totR);
     list('i_', ie.I, 'amount', 'Income this year'); list('x_', ie.X, 'amount', 'Expenditure this year'); add('i_total', 'Total income', ie.totI); add('x_total', 'Total expenditure', ie.totX);
