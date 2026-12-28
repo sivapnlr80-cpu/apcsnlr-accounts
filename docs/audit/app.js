@@ -12,7 +12,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 let db, sample, downloads, limits, me = null, ready = false, note = '';
-let list = [], st = null, cur = null, view = 'steps', rep = 'fr', undo = [], drafts = {}, skip = new Set(), plan = null, busy = null, jobs = [], scans = {}, openPage = null, T = null, prep = null, showFix = 25, making = false, sayT;
+let list = [], st = null, cur = null, view = 'steps', rep = 'fr', undo = [], drafts = {}, skip = new Set(), trail = null, back = null, plan = null, busy = null, jobs = [], scans = {}, openPage = null, T = null, prep = null, showFix = 25, making = false, sayT;
 
 function say(t, act, fn) { const s = $('say'); s.textContent = t; if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { s.hidden = true; fn(); }; s.append(b); } s.hidden = false; clearTimeout(sayT); sayT = setTimeout(() => s.hidden = true, act ? 9000 : 4500); }
 
@@ -38,7 +38,7 @@ function change(fn, msg) {
 }
 function revert() { const u = undo.pop(); if (!u) return; const ids = [...u.ids, ...st.pages.filter(p => !u.before.pages.some(q => q.id === p.id)).map(p => p.id)]; st = u.before; save(ids); draw(); }
 async function openAudit(id) {
-  cur = id; st = null; T = null; undo = []; plan = null; skip = new Set(); scans = {}; jobs = []; draw();
+  cur = id; st = null; T = null; undo = []; plan = null; skip = new Set(); trail = null; back = null; scans = {}; jobs = []; draw();
   try { const [a, p] = await Promise.all([col().doc(id).get(), pcol(id).get()]); if (cur !== id) return; if (!a.exists) throw 0; st = { audit: E.clone(a.data()), pages: p.docs.map(d => E.clone(d.data())) }; note = ''; }
   catch { note = 'Could not open the data. Check your connection and open it again.'; }
   draw();
@@ -91,18 +91,25 @@ function newForm() {
   };
   if ($('ncancel')) $('ncancel').onclick = () => { making = false; draw(); };
 }
-function begin(a, pages) { const id = 'a' + uid(); list.push({ id, name: a.name, year: a.year }); cur = id; st = { audit: a, pages }; undo = []; T = null; plan = null; prep = null; skip = new Set(); scans = {}; jobs = []; making = false; view = 'steps'; save(pages.map(p => p.id)); draw(); scrollTo(0, 0); }
+function begin(a, pages) { const id = 'a' + uid(); list.push({ id, name: a.name, year: a.year }); cur = id; st = { audit: a, pages }; undo = []; T = null; plan = null; prep = null; skip = new Set(); trail = null; back = null; scans = {}; jobs = []; making = false; view = 'steps'; save(pages.map(p => p.id)); draw(); scrollTo(0, 0); }
 const entryTable = p => `<div class="scroll"><table><tr><th></th><th>Head, particulars</th><th class="n">Cash</th><th class="n">Bank</th></tr>${(p.entries || []).map(e => `<tr><td>${e.side}</td><td>${esc(e.head)}<br><span class="mut small">${esc(e.part)}</span>${e.te ? `<span class="te" lang="te">${esc(e.te)}</span>` : ''}</td><td class="n">${e.cash ? E.fmt(e.cash) : ''}</td><td class="n">${e.bank ? E.fmt(e.bank) : ''}</td></tr>`).join('')}</table></div>`;
 
 function points() {
   const all = E.points(st), a = st.audit, open = all.filter(p => E.isOpen(a, p)), done = Object.entries(a.answers || {}).filter(([id]) => !open.some(p => p.id === id)), total = open.length + done.length;
   if (!st.pages.length) { main.innerHTML = `<h2>Upload the cash book first</h2><p class="mut" style="margin-top:10px">Once the pages are read, the app's questions appear here one at a time.</p><button class="go" id="gu">Go to upload</button>`; $('gu').onclick = () => go('upload'); return; }
-  const p = open.find(p => !skip.has(p.id)) || open[0];
+  // trail = the points answered or skipped, in that order; back = the one being looked at again, null for the next open point.
+  trail = trail || Object.keys(a.answers || {});
+  const now = open.find(p => !skip.has(p.id)) || open[0], old = id => { const x = a.answers?.[id]; if (!x) return null; const hd = id.startsWith('head:') && (a.heads || []).find(h => 'head:' + E.norm(h.name) === id); return { id, q: x.q, defect: x.defect, page: x.page, group: 0, ...(hd ? { head: hd.name } : {}) }; };
+  const seen = trail.filter(id => id !== now?.id && (a.answers?.[id] || open.some(p => p.id === id))); if (!seen.includes(back)) back = null;
+  const p = back ? all.find(p => p.id === back) || old(back) : now, was = p && a.answers?.[p.id], at = back ? seen.indexOf(back) : seen.length;
+  const passed = id => { trail = [...trail.filter(x => x !== id), id]; back = null; };
+  const nav = `${at > 0 ? '<button id="prevp">&larr; Previous point</button>' : ''}${back ? `<button id="nextp">${at + 1 < seen.length || now ? 'Next point' : 'Close'} &rarr;</button>` : ''}`;
   let h = `<div class="prog"><h2>${open.length ? open.length + (open.length === 1 ? ' point needs' : ' points need') + ' a reply' : 'All points are answered'}</h2><div class="meter"><i style="width:${total ? done.length / total * 100 : 100}%"></i></div><div class="small mut" style="margin-top:4px">${done.length} of ${total} done</div></div>`;
   if (p) {
     const pg = p.page && st.pages.find(x => x.page === p.page), mine = plan && plan.id === p.id;
     const about = { income: 'Shown in Income & Expenditure', expense: 'Shown in Income & Expenditure', liability: 'Money the society owes. Balance Sheet', asset: 'Something the society owns. Balance Sheet', bank: "The society's own bank account" };
-    h += `<section class="box"><div><span class="chip ${p.group === 1 ? 'hot' : ''}">${['', 'Changes the totals', 'Needs an explanation', 'Year-end entry'][p.group]}</span><span class="chip">${esc(pg ? (pg.adj ? pg.page : 'Page ' + pg.page) + ', ' + E.dmy(pg.date) : p.page || 'General')}</span></div><p class="q">${esc(p.q)}</p>`;
+    h += `<section class="box"><div><span class="chip ${p.group === 1 ? 'hot' : ''}">${['Answered', 'Changes the totals', 'Needs an explanation', 'Year-end entry'][p.group]}</span><span class="chip">${esc(pg ? (pg.adj ? pg.page : 'Page ' + pg.page) + ', ' + E.dmy(pg.date) : p.page || 'General')}</span></div><p class="q">${esc(p.q)}</p>`;
+    if (back) h += `<div class="plan"><p><b>${!was ? 'Skipped, no reply yet' : was.status === 'defect' ? 'Your answer: recorded as a defect' : was.status === 'fixed' ? 'Your answer: the books were corrected' : p.head ? `Your answer: ${esc(E.TYPES[E.typeOf(a, p.head)] || 'closed')}` : 'Your answer: there is no defect'}</b></p>${was?.status === 'defect' ? `<p>${esc(was.defect)}</p>` : ''}${was ? '<p class="small mut">It stays as it is unless you choose or send something else here.</p>' : ''}</div>`;
     if (p.head) h += `<div class="pick">${Object.entries(E.TYPES).map(([k, v]) => `<button data-type="${k}">${v}<span>${about[k]}</span></button>`).join('')}</div>`;
     if (p.quick) h += `<div class="row" style="margin-bottom:18px">${p.quick.map((q, i) => `<button class="go" data-quick="${i}">${esc(q.label)}</button>`).join('')}</div>`;
     if (mine) {
@@ -110,24 +117,26 @@ function points() {
       if (plan.status !== 'ask') h += `${plan.lines.length ? `<ul class="ops">${plan.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${plan.status === 'defect' ? `<label>Wording for the defect sheet<textarea id="dtext">${esc(plan.defect)}</textarea></label>` : ''}<div class="row" style="margin-top:12px"><button class="go" id="ok">${plan.lines.length ? 'Make these changes' : 'Save'}</button><button id="no">Cancel</button></div>`;
       h += '</div>';
     }
-    h += sample ? `<label>Write what happened, in any language<textarea id="reply" placeholder="Example: the bank was closed that day, so cash was drawn later">${esc(drafts[p.id] || '')}</textarea></label><div class="row" style="margin-top:10px"><button class="go" id="send" ${busy ? 'disabled' : ''}>${busy === 'reply' ? 'Working it out...' : 'Send reply'}</button><span class="small mut">Any correction is shown to you before it is made.</span></div><p class="or">Or choose directly</p>` : `<label>Explanation, kept with this point<textarea id="reply">${esc(drafts[p.id] || '')}</textarea></label><p class="small mut" style="margin:8px 0 14px">${SITE ? 'Automatic correction is not switched on yet.' : 'Claude is not available in this view.'} If an amount or head is wrong, correct it in Records.</p>`;
-    h += `<div class="pick"><button id="clr">There is no defect<span>Closes this point. It is not reported.</span></button><button id="def">Record as a defect<span>Adds it to the defect sheet. You can edit the wording there.</span></button></div>${open.length > 1 ? '<button class="plain" id="later">Skip for now</button>' : ''}`;
+    h += sample ? `<label>Write what happened, in any language<textarea id="reply" placeholder="Example: the bank was closed that day, so cash was drawn later">${esc(drafts[p.id] ?? was?.reply ?? '')}</textarea></label><div class="row" style="margin-top:10px"><button class="go" id="send" ${busy ? 'disabled' : ''}>${busy === 'reply' ? 'Working it out...' : 'Send reply'}</button><span class="small mut">Any correction is shown to you before it is made.</span></div><p class="or">Or choose directly</p>` : `<label>Explanation, kept with this point<textarea id="reply">${esc(drafts[p.id] ?? was?.reply ?? '')}</textarea></label><p class="small mut" style="margin:8px 0 14px">${SITE ? 'Automatic correction is not switched on yet.' : 'Claude is not available in this view.'} If an amount or head is wrong, correct it in Records.</p>`;
+    h += `<div class="pick"><button id="clr">There is no defect<span>Closes this point. It is not reported.</span></button><button id="def">Record as a defect<span>Adds it to the defect sheet. You can edit the wording there.</span></button></div><div class="row" style="margin-top:14px">${nav}${!back && open.length > 1 ? '<button class="plain" id="later">Skip for now</button>' : ''}</div>`;
     if (pg) h += `<details style="margin-top:14px;border:0"><summary>Entries on this page</summary>${entryTable(pg)}${scans[pg.id] ? scans[pg.id].map(u => `<img class="scan" alt="Page scan" src="${u}">`).join('') : ''}</details>`;
     h += '</section>';
-  } else h += `<div class="box"><p>The reports use all your replies.</p><button class="go" id="gr">See the reports</button></div>`;
+  } else h += `<div class="box"><p>The reports use all your replies.</p><div class="row"><button class="go" id="gr">See the reports</button>${nav}</div></div>`;
   if (done.length) h += `<section class="box"><h3>Answered</h3>${done.reverse().map(([id, x]) => `<div class="job"><div><div>${esc(x.status === 'defect' ? x.defect : x.q)}</div><div class="small mut">${x.status === 'defect' ? 'In the defect sheet' : x.status === 'fixed' ? 'Corrected' : 'Closed'}${x.reply ? '. Reply: ' + esc(x.reply) : ''}</div></div><button data-re="${esc(id)}">Reopen</button></div>`).join('')}</section>`;
   main.innerHTML = h;
   main.querySelectorAll('[data-re]').forEach(b => b.onclick = () => change(s => { delete s.audit.answers[b.dataset.re]; }));
   if ($('gr')) $('gr').onclick = () => go('reports');
+  const step = id => { back = id ?? null; plan = null; draw(); scrollTo(0, 0); };
+  if ($('prevp')) $('prevp').onclick = () => step(seen[at - 1]); if ($('nextp')) $('nextp').onclick = () => step(seen[at + 1]);
   if (!p) return;
   const box = $('reply'), answer = (status, defect, ops = []) => {
     const reply = (box.value || '').trim();
     const ok = change(s => { const ids = []; for (const o of order(ops)) ids.push(...E.apply(s, o)); s.audit.answers = s.audit.answers || {}; s.audit.answers[p.id] = { status, reply, q: p.q, defect: defect || p.defect, page: p.page || '', at: today() }; return ids; }, status === 'defect' ? 'Added to the defect sheet' : 'Saved');
-    if (ok) { delete drafts[p.id]; plan = null; draw(); }
+    if (ok) { delete drafts[p.id]; plan = null; passed(p.id); draw(); }
   };
   box.oninput = () => { drafts[p.id] = box.value; };
   $('def').onclick = () => answer('defect'); $('clr').onclick = () => answer('cleared');
-  if ($('later')) $('later').onclick = () => { skip.add(p.id); if (open.every(x => skip.has(x.id))) skip = new Set([p.id]); plan = null; draw(); };
+  if ($('later')) $('later').onclick = () => { passed(p.id); skip.add(p.id); if (open.every(x => skip.has(x.id))) skip = new Set([p.id]); plan = null; draw(); };
   if ($('send')) $('send').onclick = () => ask(p, box.value.trim());
   if ($('ok')) { $('ok').onclick = () => answer(plan.status, $('dtext')?.value.trim() || plan.defect, plan.ops); $('no').onclick = () => { plan = null; draw(); }; }
   main.querySelectorAll('[data-type]').forEach(b => b.onclick = () => answer('cleared', '', [{ op: 'head.type', head: p.head, type: b.dataset.type }]));

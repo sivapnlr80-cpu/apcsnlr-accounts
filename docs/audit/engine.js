@@ -133,9 +133,13 @@ const Engine = (() => {
     const rp = real(st.pages);
     rp.forEach((p, i) => {
       const s = sums(p), calc = r2(num(p.opening) + s.rc - s.pc), pg = 'p.' + p.page;
-      if (p.closing != null && calc !== num(p.closing)) add('cash:' + p.id, 3, p.page, `Cash does not tally on ${pg}. The entries give a closing balance of ${fmt(calc)}, but the book shows ${fmt(p.closing)}. Which entry is wrong?`, `Cash closing balance on ${pg} is written as Rs. ${fmt(p.closing)}, but works out to Rs. ${fmt(calc)}. Difference Rs. ${fmt(num(p.closing) - calc)}.`);
+      // An amount of exactly the difference between the two Bank columns stands in the Cash column: it was read in the wrong column.
+      const gapB = r2(s.rb - s.pb), low = gapB > 0 ? 'P' : 'R', at = gapB ? (p.entries || []).findIndex(e => e.side === low && !num(e.bank) && num(e.cash) === Math.abs(gapB)) : -1, hit = p.entries?.[at];
+      const good = hit && p.closing != null && r2(calc + (low === 'P' ? 1 : -1) * num(hit.cash)) === num(p.closing);
+      const col = good ? { quick: [{ label: `Move ${fmt(hit.cash)} (${hit.part || hit.head}) to the Bank column`, ops: [{ op: 'entry.set', page: p.page, i: at, field: 'bank', value: num(hit.cash) }, { op: 'entry.set', page: p.page, i: at, field: 'cash', value: 0 }] }] } : undefined;
+      if (p.closing != null && calc !== num(p.closing)) add('cash:' + p.id, 3, p.page, `Cash does not tally on ${pg}. The entries give a closing balance of ${fmt(calc)}, but the book shows ${fmt(p.closing)}. Which entry is wrong?`, `Cash closing balance on ${pg} is written as Rs. ${fmt(p.closing)}, but works out to Rs. ${fmt(calc)}. Difference Rs. ${fmt(num(p.closing) - calc)}.`, col);
       if (i && num(rp[i - 1].closing) !== num(p.opening)) add('open:' + p.id, 3, p.page, `${pg} opens with ${fmt(p.opening)}, but the page before it (p.${rp[i - 1].page}) closes with ${fmt(rp[i - 1].closing)}. Is a page missing in between?`, `Opening cash on ${pg} (Rs. ${fmt(p.opening)}) does not agree with the closing cash on p.${rp[i - 1].page} (Rs. ${fmt(rp[i - 1].closing)}).`);
-      if (s.rb !== s.pb) add('bank:' + p.id, 3, p.page, `The Bank/Adj. columns on ${pg} do not agree: receipts ${fmt(s.rb)}, payments ${fmt(s.pb)}. What is the correct amount?`, `Bank/Adjustment columns on ${pg} do not agree: receipts Rs. ${fmt(s.rb)}, payments Rs. ${fmt(s.pb)}.`);
+      if (s.rb !== s.pb) add('bank:' + p.id, 3, p.page, `The Bank/Adj. columns on ${pg} do not agree: receipts ${fmt(s.rb)}, payments ${fmt(s.pb)}. What is the correct amount?`, `Bank/Adjustment columns on ${pg} do not agree: receipts Rs. ${fmt(s.rb)}, payments Rs. ${fmt(s.pb)}.`, col);
       if (p.totals) for (const [k, side, v] of [['r', 'receipts', num(p.opening) + s.rc + s.rb], ['p', 'payments', calc + s.pc + s.pb]]) {
         const w = p.totals[k]; if (w != null && w !== '' && num(w) !== r2(v)) add('tot:' + k + p.id, 2, p.page, `The ${side} total on ${pg} is written as ${fmt(w)}, but it works out to ${fmt(v)}. Has the book been corrected?`, `The ${side} total on ${pg} is written as Rs. ${fmt(w)}. It should be Rs. ${fmt(v)}.`);
       }
