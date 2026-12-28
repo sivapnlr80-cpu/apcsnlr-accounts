@@ -17,7 +17,8 @@
 </div><img src="connect.png" alt="Connecting Cooperatives" width="121" height="95"></header>
 <nav aria-label="Main"><div>
 <a href="/apcsa">Association Accounts</a>
-<a href="/AuditDesk">Executive Officers Desk</a>
+<span class="menu"><button type="button" aria-expanded="false" aria-controls="desks">Executive Officers Desk<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<span id="desks"><a href="/AuditDesk">Audit Desk</a><a href="inspection.html">Inspection Desk</a></span></span>
 <a class="phone" href="/MobilePACS">District PACS Portal</a><a class="desk" href="/PACSDashboard">District PACS Portal</a>
 <a href="library.html">Acts, Rules &amp; G.O.s</a>
 </div></nav>
@@ -78,6 +79,7 @@
 </main>
 <footer><p>© 2026 sivapnlr80. All rights reserved.</p></footer>
 <button type="button" id="top" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Top</button>
+<script src="menu.js"></script>
 <script src="flag.js"></script>
 <script src="events.js"></script>
 <script src="fold.js"></script>

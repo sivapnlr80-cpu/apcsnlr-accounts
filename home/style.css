@@ -11,8 +11,9 @@ header img{flex:none;width:clamp(64px,10vw,118px);height:auto}
 header h1{font-size:clamp(15px,2.3vw,25px);line-height:1.25;text-transform:uppercase;color:var(--navy)}
 header h2{margin:4px 0 2px;font-size:clamp(13px,1.8vw,18px);text-transform:uppercase;color:#2e7d32}header h2 span{color:#c84300}
 header b{display:block;font-size:13px;color:#b71c1c}header small{display:block;font-size:12px}
-.latest{display:flex;gap:12px;align-items:center;padding:10px max(16px,calc((100% - 1080px)/2));background:#fff6da;color:var(--ink);text-decoration:none;border-bottom:1px solid #ecd999}
-.latest b{flex:none;color:#8a4b00}.latest span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.latest:hover span{text-decoration:underline}
+.latest{display:flex;gap:8px;align-items:center;padding:8px max(16px,calc((100% - 1080px)/2)) 0;color:var(--ink);font-size:14px;text-decoration:none}
+/* A red splash behind the word. */
+.latest b{flex:none;display:grid;place-items:center;width:76px;height:38px;background:#d01818;color:#fff;font-size:13px;line-height:1;clip-path:polygon(100.0% 50.0%,89.6% 55.7%,98.0% 64.1%,86.4% 66.6%,92.1% 77.0%,80.2% 76.2%,82.7% 87.8%,71.6% 83.7%,70.8% 95.5%,61.3% 88.4%,57.1% 99.5%,50.0% 90.0%,42.9% 99.5%,38.7% 88.4%,29.2% 95.5%,28.4% 83.7%,17.3% 87.8%,19.8% 76.2%,7.9% 77.0%,13.6% 66.6%,2.0% 64.1%,10.4% 55.7%,0.0% 50.0%,10.4% 44.3%,2.0% 35.9%,13.6% 33.4%,7.9% 23.0%,19.8% 23.8%,17.3% 12.2%,28.4% 16.3%,29.2% 4.5%,38.7% 11.6%,42.9% 0.5%,50.0% 10.0%,57.1% 0.5%,61.3% 11.6%,70.8% 4.5%,71.6% 16.3%,82.7% 12.2%,80.2% 23.8%,92.1% 23.0%,86.4% 33.4%,98.0% 35.9%,89.6% 44.3%)}.latest span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.latest:hover span{text-decoration:underline}
 main{max-width:1112px;margin:auto;padding:20px 16px}
 nav{background:var(--deep)}nav div{display:flex;gap:12px;max-width:1112px;margin:auto;padding:10px 16px}
 nav a{display:flex;align-items:center;justify-content:center;min-height:46px;padding:8px 24px;border-radius:6px;background:#fff;color:var(--deep);font-weight:700;text-align:center;text-decoration:none}
@@ -80,3 +81,9 @@ footer{padding-bottom:76px}
 @media print{#top{display:none}}
 @media(max-width:700px){.latest span{white-space:normal}}
 @media(min-width:701px){nav div{gap:8px;padding-block:6px}nav a{min-height:32px;padding:4px 14px;font-size:14px;border-radius:5px}}
+/* Executive Officers Desk menu */
+.menu{position:relative;display:flex}.menu button{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-height:46px;padding:8px 16px;border:0;border-radius:6px;background:#fff;color:var(--deep);font:inherit;font-weight:700;line-height:1.25;cursor:pointer}.menu.open button,.menu button:hover{background:#ffe08a}.menu svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}.menu.open svg{transform:rotate(180deg)}
+#desks{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:100%;padding-top:6px}.menu.open #desks{display:block}#desks a{justify-content:flex-start;min-height:44px;padding:10px 16px;border-radius:0;border-bottom:1px solid var(--ln);box-shadow:0 10px 24px #0b144040;white-space:nowrap}#desks a:first-child{border-radius:8px 8px 0 0}#desks a:last-child{border:0;border-radius:0 0 8px 8px}
+@media(max-width:700px){.menu button{padding:8px 6px;font-size:15px}#desks{left:auto;right:0}#desks a{min-height:50px;font-size:16px}}
+@media(min-width:701px){.menu button{min-height:32px;padding:4px 10px 4px 14px;font-size:14px;border-radius:5px}#desks a{min-height:42px;font-size:15px}}
+.soon{padding:48px 20px;text-align:center}.soon svg{width:min(240px,70%);height:auto}.soon h3{margin:20px 0 6px;font-size:clamp(26px,4vw,38px)}.soon p{margin-bottom:18px;color:var(--mu)}
