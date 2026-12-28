@@ -35,9 +35,10 @@ h3{font-size:21px;line-height:1.3;color:var(--deep)}
 .about p{margin-top:8px}
 dl{clear:both;margin-top:12px}dl div{padding:10px 0;border-top:1px solid var(--ln)}dt{font-size:14px;color:var(--mu)}dd{margin:0;font-weight:600}
 .teams{display:grid;grid-template-columns:3fr 2fr;gap:28px;margin-top:12px}
-.teams h4{padding-bottom:10px;font-size:16px;font-weight:600;color:var(--mu)}
-.people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.teams>div+div .people{grid-template-columns:repeat(2,minmax(0,1fr))}
-figure img{display:block;width:100%;max-width:150px;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:8px}
+.teams h4{width:fit-content;max-width:100%;margin:0 auto 14px;padding:5px 16px;border-radius:6px;background:var(--navy);color:#fff;font-size:16px;font-weight:600;text-align:center}
+.people{display:flex;justify-content:center;gap:18px}
+figure{flex:0 1 150px;min-width:0;text-align:center}
+figure img{display:block;margin:auto;width:100%;max-width:150px;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:8px}
 figcaption{margin-top:8px;font-size:15px;line-height:1.35}figcaption b{display:block;color:var(--deep)}figcaption span{color:var(--mu)}
 .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 24px;list-style:none;padding:0;margin-top:10px}
 .links a{display:block;padding:12px 0;border-top:1px solid var(--ln);text-decoration:none}.links b{display:block}.links span{font-size:15px;color:var(--mu)}.links a:hover b{text-decoration:underline}
@@ -54,7 +55,7 @@ main{padding:12px}nav{grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom
 a.go,.go>a{padding:15px 16px}.go b{font-size:19px}
 .go .phone{display:block}.go .desk{display:none}
 section{margin-bottom:12px;padding:16px}h3{font-size:19px}
-.people,.teams>div+div .people{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}figcaption{font-size:14px;overflow-wrap:break-word}
+.people{gap:12px}figure{flex:0 0 calc((100% - 24px)/3)}figcaption{font-size:14px;overflow-wrap:break-word}
 .links{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
