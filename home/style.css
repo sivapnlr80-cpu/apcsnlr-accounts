@@ -87,3 +87,5 @@ footer{padding-bottom:76px}
 @media(max-width:700px){.menu button{padding:8px 6px;font-size:15px}#desks{left:auto;right:0}#desks a{min-height:50px;font-size:16px}}
 @media(min-width:701px){.menu button{min-height:32px;padding:4px 10px 4px 14px;font-size:14px;border-radius:5px}#desks a{min-height:42px;font-size:15px}}
 .soon{padding:48px 20px;text-align:center}.soon svg{width:min(240px,70%);height:auto}.soon h3{margin:20px 0 6px;font-size:clamp(26px,4vw,38px)}.soon p{margin-bottom:18px;color:var(--mu)}
+/* News is as tall as the panel beside it and scrolls inside. */
+@media screen and (min-width:861px){.cols{align-items:stretch}.cols>.about{align-self:start}#news{display:flex;flex-direction:column}.feed{flex:1 1 0;min-height:360px;margin-top:10px;overflow-y:auto;overflow-anchor:none;scrollbar-width:thin}.feed .notices{margin-top:0}#more{align-self:flex-start;margin-top:10px}}

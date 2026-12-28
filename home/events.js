@@ -3,7 +3,7 @@
   // Same web app as docs/config.js.
   const API = 'https://script.google.com/macros/s/AKfycbxyQzDauaY3bC4_fXiYxuA8F2gFYH0Zm_0vJ47WzJtNCi1S-wpC6DcG5arB3Lwaulft/exec';
   const FIRST = 5;
-  const list = document.querySelector('.notices'), empty = document.querySelector('.empty'), more = document.getElementById('more'), latest = document.querySelector('.latest');
+  const feed = document.querySelector('.feed'), list = feed.querySelector('.notices'), copy = feed.querySelector('.copy'), empty = document.querySelector('.empty'), more = document.getElementById('more'), latest = document.querySelector('.latest');
   const pictures = {};
   let items = [], all = false;
   const post = (body) => fetch(API, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
@@ -37,7 +37,7 @@
     li.append(date, body);
     return li;
   };
-  const paint = (id) => list.querySelectorAll('img[data-id]').forEach((img) => {
+  const paint = (id) => feed.querySelectorAll('img[data-id]').forEach((img) => {
     if (img.dataset.id === id && pictures[id]) img.src = pictures[id];
   });
   function loadPictures(shown) {
@@ -52,6 +52,9 @@
   function draw() {
     const shown = all ? items : items.slice(0, FIRST);
     list.replaceChildren(...shown.map(item));
+    // A second copy follows the first, so the scrolling has no end.
+    copy.replaceChildren(...shown.map(item));
+    copy.querySelectorAll('button').forEach((b) => { b.tabIndex = -1; });
     empty.hidden = items.length > 0;
     more.hidden = all || items.length <= FIRST;
     latest.hidden = !items.length;
@@ -66,7 +69,7 @@
   const zoom = el('dialog', '', 'zoom');
   zoom.addEventListener('click', () => zoom.close());
   document.body.append(zoom);
-  list.addEventListener('click', (e) => {
+  feed.addEventListener('click', (e) => {
     const img = e.target.closest('.pic')?.firstElementChild;
     if (!img?.src) return;
     zoom.replaceChildren(Object.assign(el('img'), { src: img.src, alt: img.alt }));
@@ -84,4 +87,24 @@
       show(j.events);
     })
     .catch(() => {});
+  // Wide screens: the list moves up by itself and stops under the mouse or keyboard focus.
+  const wide = matchMedia('(min-width:861px)'), still = matchMedia('(prefers-reduced-motion:reduce)');
+  const SPEED = 30; // pixels a second
+  let pos = 0, last = 0, hover = false;
+  feed.addEventListener('mouseenter', () => { hover = true; });
+  feed.addEventListener('mouseleave', () => { hover = false; });
+  function move(now) {
+    const gap = Math.min(now - last, 100);
+    last = now;
+    const loop = wide.matches && !still.matches && list.offsetHeight > feed.clientHeight;
+    copy.hidden = !loop;
+    if (!loop || hover || zoom.open || feed.matches(':focus-within')) pos = feed.scrollTop;
+    else {
+      const end = copy.offsetTop - list.offsetTop;
+      pos = (pos + (SPEED * gap) / 1000) % end;
+      feed.scrollTop = pos;
+    }
+    requestAnimationFrame(move);
+  }
+  requestAnimationFrame(move);
 })();
