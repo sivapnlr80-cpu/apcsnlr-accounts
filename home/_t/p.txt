@@ -4,4 +4,3 @@ One item in "pages" per date that has transactions. side: R = receipts side, P =
 Use these existing head names where they fit: none yet.
 issues: only problems visible on this page that need the auditor's answer: overwriting, struck-out dates, missing dates in a no-transaction list, no signature, missing page number, wrong heading. Do not report totals or balance arithmetic; the app checks it. q = a short question in plain English; defect = a formal English sentence; sev 1 to 3.
 If the page has no transactions, return "pages":[] and nothing else.
-Copy only words that are really written on the page. If a word or name cannot be read, write "?" and set unsure to true; never supply a likely name.
