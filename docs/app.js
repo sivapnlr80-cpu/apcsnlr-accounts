@@ -15,7 +15,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],requests=[],summary=null,asked=false,role='',viewAs='';
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
 const ROLE={admin:'Administrator',editor:'Editor',viewer:'EC member',employee:'Employee',guest:'Guest'};
 // An admin can look at the pages as another role does; nothing can be saved meanwhile.
 function setRole(){
@@ -172,7 +172,7 @@ trial(){
 },
 heads(){
   const dis=isAdmin?'':'disabled';
-  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`]]:[])];
+  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -185,6 +185,7 @@ heads(){
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
+  undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
   news:newsPane,
   events:eventsPane,
   users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="employee">Employee (yearly summary, news)</option><option value="viewer">EC member (sees all accounts)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
@@ -304,6 +305,14 @@ document.addEventListener('click',async ev=>{
     const e=all().find(x=>x.id===t.dataset.del),out={};
     for(const q of all().filter(q=>q.id===e.id||(e.k&&q.k===e.k))){const {id,...r}=q;out[id]={...r,x:1}}
     try{await save(out);toast('Deleted')}catch(err){fail(err)}
+  }
+  else if(t.dataset.undo){
+    if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='Sure?';return}
+    const e=rows[t.dataset.undo],out={};
+    // A bank entry is a pair sharing k, so both sides are reversed together.
+    for(const q of Object.values(rows).filter(q=>q.id===e.id||(e.k&&q.k===e.k))){const {id,...r}=q;out[id]={...r,x:e.x?0:1}}
+    t.disabled=true;
+    try{await save(out);await reload();toast(e.x?'Entry restored':'Entry deleted');render()}catch(err){t.disabled=false;fail(err)}
   }
   else if(t.dataset.udel){
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
@@ -512,7 +521,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;users=j.users||[];logins=j.logins||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

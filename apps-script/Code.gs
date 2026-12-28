@@ -84,7 +84,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [] };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [] };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -455,6 +455,18 @@ function saveDiary(list, email) {
   if (data.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length - sh.getMaxRows());
   if (data.length > 1) sh.getRange(2, 1, data.length - 1, 4).setValues(data.slice(1).map((r) => r.map(safe)));
   appendAudit(logs);
+}
+
+// The last entries added or deleted, so that an admin can reverse them.
+function readChanges() {
+  const sh = sheet('Audit');
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const from = Math.max(2, last - 999);
+  return sh.getRange(from, 1, last - from + 1, 4).getValues()
+    .filter((r) => r[2] === 'add' || r[2] === 'delete')
+    .slice(-100).reverse()
+    .map((r) => ({ at: new Date(r[0]).getTime(), by: r[1], action: r[2], id: r[2] === 'add' ? String(r[3]) : (String(r[3]).match(/^\["([\w-]+)"/) || [])[1] }));
 }
 
 function appendAudit(logs) {
