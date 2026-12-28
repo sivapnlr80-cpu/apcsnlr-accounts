@@ -504,7 +504,7 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline'].includes(action);
+  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes) toast('Saving…',true);
@@ -521,7 +521,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;tg=j.telegram||tg;users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

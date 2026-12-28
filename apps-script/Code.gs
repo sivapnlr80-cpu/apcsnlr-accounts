@@ -46,6 +46,7 @@ function doPost(ev) {
     if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
+    if (req.action === 'telegram') return reply(role === 'admin' ? telegram(req, email) : { error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     let device, id;
@@ -84,7 +85,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [] };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -105,6 +106,70 @@ function yearSummary(config, entries) {
     side[h] = Math.round(((side[h] || 0) + ((e.s === 'R') === (type === 'income') ? v : -v)) * 100) / 100;
   });
   return years;
+}
+
+// The bot's token stays in Script Properties and is never sent to the page.
+function telegramState() {
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('TELEGRAM') || '{"bot":"","chats":[]}');
+}
+
+function telegramView(s) {
+  return { on: !!s.bot, chats: s.chats };
+}
+
+function telegramCall(bot, method, body) {
+  let out;
+  try {
+    out = JSON.parse(UrlFetchApp.fetch('https://api.telegram.org/bot' + bot + '/' + method, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body || {}), muteHttpExceptions: true }).getContentText());
+  } catch (e) {
+    // The original message can contain the address, and so the token.
+    throw new Error('Telegram did not answer, try again');
+  }
+  if (!out.ok) throw new Error('Telegram: ' + out.description);
+  return out.result;
+}
+
+function telegram(req, email) {
+  const s = telegramState();
+  let sent = 0;
+  const failed = [];
+  if (req.op === 'bot') {
+    const bot = String(req.bot || '').trim();
+    if (bot) {
+      if (!/^\d+:[\w-]{30,}$/.test(bot)) throw new Error('That is not a bot token');
+      telegramCall(bot, 'getMe');
+    }
+    s.bot = bot;
+    s.chats = [];
+    audit(email, 'config', bot ? 'telegram bot set' : 'telegram bot removed');
+  } else if (!s.bot) {
+    throw new Error('Set up the Telegram bot first');
+  } else if (req.op === 'find') {
+    // Groups the bot was added to, and people who pressed Start, in the last day.
+    telegramCall(s.bot, 'getUpdates').forEach((u) => {
+      const c = (u.message || u.my_chat_member || u.channel_post || {}).chat;
+      if (!c) return;
+      const chat = { id: String(c.id), name: c.title || [c.first_name, c.last_name].filter(String).join(' ').trim() || String(c.id), group: c.type !== 'private' };
+      s.chats = s.chats.filter((x) => x.id !== chat.id).concat(chat).slice(-200);
+    });
+  } else if (req.op === 'send') {
+    const item = (getConfig().events || []).find((x) => x.id === req.id);
+    if (!item) throw new Error('This item is no longer there');
+    const text = [item.k === 'news' ? 'News' : 'Event', item.t, item.d ? item.d.split('-').reverse().join('-') : '', item.n, 'https://connectcoops.sivapnlr80.workers.dev'].filter(Boolean).join('\n');
+    s.chats.filter((c) => (req.to || []).indexOf(c.id) >= 0).forEach((c) => {
+      try {
+        telegramCall(s.bot, 'sendMessage', { chat_id: c.id, text: text });
+        sent++;
+      } catch (e) {
+        failed.push(c.name);
+      }
+    });
+    audit(email, 'telegram', item.id + ' sent ' + sent);
+  } else {
+    throw new Error('Not allowed');
+  }
+  PropertiesService.getScriptProperties().setProperty('TELEGRAM', JSON.stringify(s));
+  return { telegram: telegramView(s), sent: sent, failed: failed };
 }
 
 function requestSheet() {

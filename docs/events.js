@@ -1,6 +1,29 @@
 // Settings → News and Events: what scrolls on the home page. Admin only.
 // An event leaves by itself the day after its date; news stays until deleted.
-let eventEdit=null,newImage=null,dropImage=false;
+let eventEdit=null,newImage=null,dropImage=false,tg={on:false,chats:[]};
+const SITE='https://connectcoops.sivapnlr80.workers.dev';
+const waLink=x=>'https://wa.me/?text='+encodeURIComponent([`*${kindOf(x)==='news'?'News':'Event'}*`,x.t,x.d?dmy(x.d):'',x.n,SITE].filter(Boolean).join('\n'));
+const tgGroups=()=>tg.chats.filter(c=>c.group).map(c=>c.id);
+async function tgCall(body){const j=await api('telegram',body);tg=j.telegram;return j}
+async function tgSend(id,to){
+  const j=await tgCall({op:'send',id,to});
+  toast(j.failed.length?`Sent to ${j.sent}; not sent to ${j.failed.join(', ')}`:`Sent on Telegram to ${j.sent}`);
+}
+function tgPick(id){
+  const d=document.createElement('dialog');
+  d.innerHTML=`<h3>Send on Telegram</h3>${tg.chats.map(c=>`<label class="tgto"><input type="checkbox" value="${esc(c.id)}" ${c.group?'checked':''}> ${esc(c.name)}${c.group?' (group)':''}</label>`).join('')}<div class="row"><button type="button" class="pri" data-send="1">Send</button><button type="button">Cancel</button></div>`;
+  d.addEventListener('click',async ev=>{
+    const b=ev.target.closest('button');
+    if(!b) return;
+    const to=[...d.querySelectorAll('input:checked')].map(i=>i.value);
+    d.close();
+    if(b.dataset.send&&to.length) try{await tgSend(id,to)}catch(err){fail(err)}
+  });
+  d.addEventListener('close',()=>d.remove());
+  document.body.append(d);d.showModal();
+}
+const tgCard=()=>tg.on?`<div class="card"><h3>Telegram bot</h3><p>${tg.chats.length?tg.chats.map(c=>esc(c.name)+(c.group?' (group)':'')).join(', '):'No chats yet.'}</p><p class="mu">Add the bot to the group, or ask a person to open the bot and press Start. Then tap Find chats.</p><div class="row"><button type="button" data-tg="find">Find chats</button><button type="button" class="danger" data-tg="off">Remove bot</button></div></div>`
+  :`<form class="card" id="tgf"><h3>Telegram bot</h3><p class="mu">In Telegram, open @BotFather, send /newbot, and paste the token it gives.</p><label>Bot token<input type="password" id="tg_bot" autocomplete="off" required></label><button class="pri">Connect</button></form>`;
 const kindOf=x=>x.k==='news'?'news':'event';
 const liveItems=()=>(cfg.events||[]).filter(x=>kindOf(x)==='news'||!x.d||x.d>=today);
 const itemList=k=>liveItems().filter(x=>kindOf(x)===k).sort((a,b)=>k==='news'?String(b.d).localeCompare(a.d):String(a.d).localeCompare(b.d));
@@ -12,9 +35,10 @@ function itemPane(k){
   return `<form class="card" id="eventf" data-kind="${k}"><h3>${e.id?'Edit':'New'} ${name.toLowerCase()}</h3><div class="row"><label>${news?'Date (optional)':'Event date'}<input type="date" id="ev_d" value="${esc(e.d||'')}" ${news?'':`min="${today}" required`}></label><label class="grow">${name}<input id="ev_t" maxlength="120" value="${esc(e.t||'')}" required></label></div>
   <label>Details (optional)<textarea id="ev_n" maxlength="300">${esc(e.n||'')}</textarea></label>
   ${news?`<label>Images (optional; choose two or more for a collage)<input type="file" id="ev_f" accept="image/*" multiple></label><img id="ev_img" class="evpic" alt="Selected image" ${pic?`src="${pic}"`:'hidden'}>${e.img||newImage?'<p><button type="button" data-evnoimg="1">Remove image</button></p>':''}`:''}
+  ${tgGroups().length?`<label class="tgto"><input type="checkbox" id="ev_tg" ${e.id?'':'checked'}> Send to the Telegram group</label>`:''}
   <div class="row"><button class="pri">${e.id?'Save changes':`+ Add ${name.toLowerCase()}`}</button>${e.id?'<button type="button" data-evcancel="1">Cancel</button>':''}</div>
   <p class="mu">${news?'News stays on the home page until you delete it.':'An event is removed by itself the day after its date.'} Anyone who opens that page can read it.</p></form>
-  <div class="card"><h3>${news?'News':'Events'} (${list.length})</h3>${list.length?list.map(x=>`<div class="evrow"><div><b>${esc(x.t)}</b><small>${x.d?dmy(x.d):'No date'}${x.img?' · 🖼 image':''}${x.n?' · '+esc(x.n):''}</small></div><button type="button" data-evedit="${esc(x.id)}">Edit</button><button type="button" class="danger" data-evdel="${esc(x.id)}">Delete</button></div>`).join(''):`<p class="mu">No ${news?'news':'events'} yet.</p>`}</div>`;
+  <div class="card"><h3>${news?'News':'Events'} (${list.length})</h3>${list.length?list.map(x=>`<div class="evrow"><div><b>${esc(x.t)}</b><small>${x.d?dmy(x.d):'No date'}${x.img?' · 🖼 image':''}${x.n?' · '+esc(x.n):''}</small></div><a class="btn" href="${esc(waLink(x))}" target="_blank" rel="noopener">WhatsApp</a>${tg.chats.length?`<button type="button" data-tgsend="${esc(x.id)}">Telegram</button>`:''}<button type="button" data-evedit="${esc(x.id)}">Edit</button><button type="button" class="danger" data-evdel="${esc(x.id)}">Delete</button></div>`).join(''):`<p class="mu">No ${news?'news':'events'} yet.</p>`}</div>${tgCard()}`;
 }
 const newsPane=()=>itemPane('news'),eventsPane=()=>itemPane('event');
 async function readPicture(file){
@@ -74,11 +98,13 @@ document.addEventListener('submit',async ev=>{
   if(!item.t) return toast(k==='news'?'Enter the news':'Enter the event');
   if(k==='event'&&item.d<today) return toast('Pick today or a later date');
   b.disabled=true;
+  const send=$('ev_tg')?.checked;
   try{
     if(newImage) Object.assign(item,{img:(await api('media',{data:newImage.data})).id,w:newImage.w,h:newImage.h});
     else if(old.img&&!dropImage) Object.assign(item,{img:old.img,w:old.w,h:old.h});
     await setCfg({events:[...liveItems().filter(x=>x.id!==item.id),item]});
     editReset();toast('Saved');render();
+    if(send) await tgSend(item.id,tgGroups());
   }catch(err){fail(err);b.disabled=false}
 });
 document.addEventListener('click',async ev=>{
@@ -100,4 +126,19 @@ document.addEventListener('click',async ev=>{
   }
   editReset();eventEdit=t.dataset.evedit||null;render();
   if(eventEdit) $('eventf').scrollIntoView({block:'nearest'});
+});
+document.addEventListener('submit',async ev=>{
+  if(ev.target.id!=='tgf') return;
+  ev.preventDefault();
+  try{await tgCall({op:'bot',bot:$('tg_bot').value.trim()});toast('Bot connected');render()}catch(err){fail(err)}
+});
+document.addEventListener('click',async ev=>{
+  const t=ev.target.closest('[data-tg],[data-tgsend]');
+  if(!t) return;
+  if(t.dataset.tgsend) return tgPick(t.dataset.tgsend);
+  if(t.dataset.tg==='off'&&!confirm('Remove the Telegram bot?')) return;
+  try{
+    await tgCall(t.dataset.tg==='off'?{op:'bot',bot:''}:{op:'find'});
+    toast(t.dataset.tg==='off'?'Bot removed':`${tg.chats.length} chats`);render();
+  }catch(err){fail(err)}
 });
