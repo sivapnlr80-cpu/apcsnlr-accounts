@@ -115,8 +115,8 @@ function yearSummary(config, entries) {
 const DESK_CELLS = 6;
 const DESK_CELL = 45000;
 const DESK_ROWS = 3000; // documents one person may keep
-const DESK_AI_EACH = 200; // AI requests a day for one person
-const DESK_AI_ALL = 600; // and for everyone together
+const DESK_AI_EACH = 20; // AI requests a day for one person; admins have no such limit
+const DESK_AI_ALL = 600; // for everyone together; a cost guard for a paid key, the free credits end long before
 
 function desk(req) {
   const cache = CacheService.getScriptCache();
@@ -141,7 +141,7 @@ function desk(req) {
   }
   if (req.op === 'list') return { docs: deskList(email, deskPath(req.path)) };
   if (req.op === 'write') return withLock(() => deskWrite(email, req.ops));
-  if (req.op === 'ai') return withLock(() => deskCount(email));
+  if (req.op === 'ai') return withLock(() => deskCount(email, role));
   if (req.op === 'used') return withLock(() => deskUsed(email, req));
   return { error: 'Not allowed' };
 }
@@ -234,9 +234,9 @@ function deskUse() {
 }
 
 // Asked by the AI worker (worker/index.js) before each request.
-function deskCount(email) {
+function deskCount(email, role) {
   const use = deskUse();
-  if ((use.by[email] || 0) >= DESK_AI_EACH || use.all >= DESK_AI_ALL) return { error: 'limit' };
+  if ((role !== 'admin' && (use.by[email] || 0) >= DESK_AI_EACH) || use.all >= DESK_AI_ALL) return { error: 'limit' };
   use.by[email] = (use.by[email] || 0) + 1;
   use.all++;
   PropertiesService.getScriptProperties().setProperty('DESK_AI', JSON.stringify(use));
