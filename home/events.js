@@ -7,7 +7,6 @@
   const pictures = {};
   let items = [], all = false;
   const post = (body) => fetch(API, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
-  const te = () => document.documentElement.lang === 'te';
   const today = () => new Date().toLocaleDateString('en-CA');
   // Coming events, nearest first; then news, newest first. A past event is not shown.
   const order = (a) => [
@@ -15,13 +14,13 @@
     ...a.filter((x) => x.k === 'news').sort((x, y) => String(y.d).localeCompare(x.d)),
   ];
   const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
-  const kind = (x) => (x.k === 'news' ? (te() ? 'వార్త' : 'News') : te() ? 'కార్యక్రమం' : 'Event');
+  const kind = (x) => (x.k === 'news' ? 'News' : 'Event');
   const item = (x) => {
     const li = el('li'), body = el('div'), date = el(x.d ? 'time' : 'span', '', 'date');
     if (x.d) {
       const d = new Date(x.d + 'T00:00');
       date.dateTime = x.d;
-      date.append(el('b', String(d.getDate())), el('span', d.toLocaleString(te() ? 'te-IN' : 'en-IN', { month: 'short' })), el('span', String(d.getFullYear())));
+      date.append(el('b', String(d.getDate())), el('span', d.toLocaleString('en-IN', { month: 'short' })), el('span', String(d.getFullYear())));
     }
     body.append(el('small', kind(x)), el('h4', x.t));
     if (x.n) body.append(el('p', x.n));
@@ -60,7 +59,6 @@
     loadPictures(shown);
   }
   more.addEventListener('click', () => { all = true; draw(); });
-  document.addEventListener('lang', draw);
   // Tapping a picture opens it large.
   const zoom = el('dialog', '', 'zoom');
   zoom.addEventListener('click', () => zoom.close());
