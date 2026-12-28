@@ -15,7 +15,8 @@ async function fresh(req,cache){
 }
 self.addEventListener('fetch',e=>{
   const req=e.request,url=new URL(req.url);
-  if(req.method!=='GET'||url.origin!==location.origin) return;
+  // no-store is the new-version check: it must reach the server, not the saved copy.
+  if(req.method!=='GET'||url.origin!==location.origin||req.cache==='no-store') return;
   e.respondWith((async()=>{
     const cache=await caches.open(CACHE),hit=await cache.match(req,{ignoreSearch:req.mode==='navigate'});
     // Versioned files never change, so the saved copy is right.

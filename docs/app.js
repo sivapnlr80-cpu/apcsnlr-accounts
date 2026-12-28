@@ -478,7 +478,7 @@ function unlockForm(){
 }
 
 let token=sessionStorage.getItem('t')||'',idle;
-let editPass='';
+let editPass='',saving=0;
 const askPass=()=>new Promise((ok,no)=>{
   const d=document.createElement('dialog');d.className='card';
   d.innerHTML='<label>Passphrase<input type="password" autocomplete="off"></label><div class="row"><button type="button" class="pri">OK</button><button type="button">Cancel</button></div>';
@@ -508,8 +508,9 @@ async function api(action,body={}){
   const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
-  if(writes) toast('Saving…',true);
-  const j=await post(action,{action,...(device?{device}:{token}),...body});
+  if(writes){toast('Saving…',true);saving++}
+  let j;
+  try{j=await post(action,{action,...(device?{device}:{token}),...body})}finally{if(writes)saving--}
   if(writes) $('msg').style.display='none';
   if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout(true);throw Error('sign in again')}
   if(j.error){if(j.error==='Wrong passphrase')editPass='';throw Error(j.error)}
@@ -606,3 +607,28 @@ document.querySelectorAll('header img').forEach(img => {
   img.onclick = () => location.href = HOME;
   img.onkeydown = e => { if (e.key === 'Enter') img.onclick(); };
 });
+
+// A new release changes the ?v= numbers in index.html. Open pages reload to get it, but
+// only when the user comes back or changes page, and never over anything not yet saved.
+const versions=doc=>[...doc.querySelectorAll('script[src*="?v="],link[href*="?v="]')].map(e=>e.getAttribute('src')||e.getAttribute('href')).join();
+function unsaved(){
+  if(saving||document.querySelector('dialog')||[...document.querySelectorAll('input,textarea,select')].some(changed)) return true;
+  if(ui.edit||ui.draft.a||ui.draft.p||ui.draft.lines) return true;
+  if(Object.keys(drafts).length||Object.keys(REG.desp).length||DV.edit||DV.ny||eventEdit||newImage||dropImage) return true;
+  if(!meetDraft) return false;
+  const old=meetings.find(x=>x.id===meetDraft.id)||blank();
+  return JSON.stringify([meetDraft.t,meetDraft.items])!==JSON.stringify([old.t,old.items]);
+}
+async function update(){
+  if(document.hidden) return;
+  try{
+    const res=await fetch('index.html',{cache:'no-store'});
+    if(!res.ok) return;
+    const next=versions(new DOMParser().parseFromString(await res.text(),'text/html'));
+    // Reload once for each release, so an old copy from a cache cannot cause a loop.
+    if(!next||next===versions(document)||next===sessionStorage.getItem('upd')||unsaved()) return;
+    sessionStorage.setItem('upd',next);location.reload();
+  }catch{}
+}
+document.addEventListener('visibilitychange',update);
+window.addEventListener('hashchange',update);
