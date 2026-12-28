@@ -159,3 +159,4 @@ table.cost{width:auto;min-width:320px;margin:10px 0 0 auto}.regview .sign{displa
 .subj{display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;align-items:start;padding:10px 0;border-top:1px solid var(--ln)}.subj textarea{min-height:76px}.subj>button{margin-top:22px}.meet{overflow-wrap:anywhere}.meet td{vertical-align:top;white-space:normal}.lines{white-space:pre-wrap}
 @media(max-width:700px){.subj{grid-template-columns:1fr}.subj>button{margin:0;justify-self:end}}
 .meet table{width:100%;table-layout:fixed}.meet th:first-child{width:2.6em}.meet th,.meet td{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.reg th.nm,#print .reg th.nm{border:0;font-size:14px;padding:3px 0}
