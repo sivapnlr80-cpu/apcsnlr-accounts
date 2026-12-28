@@ -4,7 +4,23 @@ let diary={};
 let drafts={};
 VIEWS.diary='Diary';
 const dcfg=y=>({rs:0,rb:0,rp:0,rg:0,ps:0,pb:0,cs:0,cb:0,share:0,soc:1500,mem:300,kit:'5000:9, 3000:7, 1500:4',mk:[0,1,1,1],...(cfg.diary||{})[y]});
-const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(r=>DV.tab==='list'&&drafts[r.id]||r).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
+// Arrears of a society or member who is also in the year before are that year's balance as it
+// stands now, so money posted there later still comes off. Without such a row the typed figure stays.
+const sameKey=r=>[r.y,r.t,r.t==='society'?r.div:'',r.t==='member'?officeName(r.sub):r.sub,r.n].map(v=>String(v||'').trim().toLowerCase()).join('|');
+function carrier(){
+  const byId={},byKey={},got=collected();
+  for(const r of Object.values(diary)) if(!r.x&&(r.t==='society'||r.t==='member')){byId[r.id]=r;(byKey[sameKey(r)]=byKey[sameKey(r)]||[]).push(r)}
+  const prevOf=r=>{
+    if(r.t!=='society'&&r.t!=='member') return null;
+    if(r.prev) return byId[r.prev]||null;
+    const was=byKey[sameKey({...r,y:r.y-1})]||[];
+    // Two of the same name cannot be told apart.
+    return was.length===1&&(byKey[sameKey(r)]||[]).length<2?was[0]:null;
+  };
+  const carry=r=>{const p=prevOf(r);return p?{...r,arr:num(carry(p).arr)+num(p.due)-num(p.rc)-(got[p.id]||0)}:r};
+  return{prevOf,carry};
+}
+const parties=y=>Object.values(diary).filter(r=>!r.x&&r.y===y).map(r=>DV.tab==='list'&&drafts[r.id]||r).map(carrier().carry).map(filled).map(r=>r.t==='member'?{...r,sub:officeName(r.sub)}:r).sort(orgOrder);
 const collected=()=>{const m={};for(const e of all())if(e.m&&e.s==='R')m[e.m]=(m[e.m]||0)+amt(e);return m};
 // Old balance = arrears not yet covered by "Old" receipts; "received before app" goes against arrears first.
 const rows_=y=>{
@@ -45,6 +61,9 @@ const HEAD_=['Arrears','Due this year','Total','Received','Balance','Small','Big
 
 async function saveParties(list,samePass){
   if(!samePass) editPass='';
+  // The link to last year's row is kept, so a rename or transfer does not lose it.
+  const {prevOf}=carrier();
+  list=list.map(r=>{const p=!r.prev&&prevOf(diary[r.id]||r);return p?{...r,prev:p.id}:r});
   const out=[];
   for(const r of list) out.push({id:r.id,data:key?await seal(r):JSON.stringify(r)});
   for(let i=0;i<out.length;i+=200) await api('diary',{rows:out.slice(i,i+200)});
@@ -116,9 +135,10 @@ V.diary=function(){
 
   if(DV.edit){
     const e=DV.edit;
-    const f=(k,l,t='number')=>`<label>${l}<input id="f_${k}" type="${t}" ${k==='div'||k==='sub'?`list="l_${k}"`:''} value="${esc(e[k]??'')}" ${k==='n'||k==='div'||k==='sub'?'required':''}></label>`;
+    const carried=e.id&&carrier().prevOf(e);
+    const f=(k,l,t='number')=>`<label>${l}<input id="f_${k}" type="${t}" ${k==='div'||k==='sub'?`list="l_${k}"`:''} value="${esc(e[k]??'')}" ${k==='n'||k==='div'||k==='sub'?'required':''} ${k==='arr'&&carried?'readonly':''}></label>`;
     return bar+`<form class="card" id="party" style="max-width:560px;margin:auto"><h3>${e.id?'Edit':'New society / member'}</h3><label>Type<select id="f_t">${['society','member','other','sale','free'].map(t=>`<option ${e.t===t?'selected':''}>${t}</option>`).join('')}</select></label>
-    ${orgFields(e,R)}<div class="grid">${f('arr','Arrears ₹')}${f('due','This year due ₹')}${f('s','Small')}${f('bg','Big')}${f('po','Poster')}${f('bag','Bag')}${f('rc','Received before app ₹')}</div><br>
+    ${orgFields(e,R)}<div class="grid">${f('arr',carried?`Arrears ₹ (${e.y-1} balance)`:'Arrears ₹')}${f('due','This year due ₹')}${f('s','Small')}${f('bg','Big')}${f('po','Poster')}${f('bag','Bag')}${f('rc','Received before app ₹')}</div><br>
     <div class="row"><button class="pri">Save</button><button type="button" data-dact="close">Cancel</button>${e.id?'<button type="button" data-dact="remove">Delete</button>':''}</div></form>`;
   }
 
@@ -197,7 +217,7 @@ document.addEventListener('click',async ev=>{
     else if(sec){DV.sec=sec;DV.ny=null;render()}
     else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
     else if(move){DV.move=move;render()}
-    else if(party){DV.edit={...filled(drafts[party]||diary[party])};render()}
+    else if(party){DV.edit={...filled(carrier().carry(drafts[party]||diary[party]))};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
       ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';
@@ -252,7 +272,7 @@ async function newYear(){
   const y=DV.year,c=dcfg(y),n={soc:num(DV.ny.soc),mem:num(DV.ny.mem),kit:DV.ny.kit};
   if(parties(y+1).some(r=>r.t==='society'||r.t==='member')) return toast(`${y+1} already exists`);
   const due=r=>r.t==='society'?(!num(r.due)||num(r.due)===num(c.soc)?n.soc:num(r.due)):num(r.due)&&n.mem;
-  await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
+  await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,prev:r.id,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
   const had=(cfg.diary||{})[y+1]||{},st=Object.fromEntries(['rs','rb','rp','rg','ps','pb'].map(k=>[k,num(had[k])]));
   await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,...st,desp:had.desp}}});
   DV.ny=null;DV.year=y+1;render();
