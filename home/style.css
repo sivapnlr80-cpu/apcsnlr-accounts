@@ -70,5 +70,11 @@ section{margin-bottom:12px;padding:16px}h3{font-size:19px}
 .fold .closed h3 button::after{margin-top:-4px;transform:rotate(45deg)}
 .closed>:not(h3){display:none!important}
 .fold .story{gap:0}.fold .story>div+div{margin-top:16px;padding-top:16px;border-top:1px solid var(--ln)}
-@media(max-width:700px){footer{padding-bottom:76px}}
+footer{padding-bottom:76px}
+/* Desktop: scale the whole page with the screen width. */
+@media screen and (min-width:861px) and (max-width:1100px){body{zoom:.9}}
+@media screen and (min-width:1440px){body{zoom:1.12}}
+@media screen and (min-width:1700px){body{zoom:1.28}}
+@media screen and (min-width:2200px){body{zoom:1.6}}
+@media screen and (min-width:3200px){body{zoom:2.2}}
 @media print{#top{display:none}}
