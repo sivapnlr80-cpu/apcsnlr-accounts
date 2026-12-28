@@ -49,11 +49,11 @@ const db = { collection: p => { const path = short(p); return { get: async () =>
 
 // ---------- AI
 const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
-async function ask(input, { images = [], signal, use } = {}) {
+async function ask(input, { images = [], signal, use, max, again: retry } = {}) {
   const pics = await Promise.all(images.map(b64)); let res;
   try {
     for (;;) {
-      const s = session; res = await fetch(AI, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: s, text: input, images: pics, use }), signal });
+      const s = session; res = await fetch(AI, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: s, text: input, images: pics, use, max, retry }), signal });
       if (res.status !== 401) break; if (s === session) await again();
     }
     if (!res.ok) { const e = (await res.json().catch(() => ({}))).error; throw fail({ limit: 'day_limit', busy: 'rate_limited', key: 'key', off: 'sampling_disabled' }[e] || 'server', 'The reading service did not answer. Try again.'); }
@@ -62,11 +62,28 @@ async function ask(input, { images = [], signal, use } = {}) {
       const { done, value } = await rd.read(); if (done) break; buf += value; const lines = buf.split('\n'); buf = lines.pop();
       for (const l of lines) { if (!l.startsWith('data:')) continue; if (l.slice(5).trim() === '[DONE]') { stop = stop || 'end_turn'; continue; } const d = JSON.parse(l.slice(5)), c = d.choices?.[0]; if (c || typeof d.response === 'string') { out += c?.delta?.content ?? d.response ?? ''; if (c?.finish_reason) stop = c.finish_reason === 'stop' ? 'end_turn' : c.finish_reason; continue; } if (d.type === 'content_block_delta' && d.delta.type === 'text_delta') out += d.delta.text; if (d.type === 'message_delta') stop = d.delta.stop_reason; if (d.type === 'error') throw fail('rate_limited'); }
     }
-    if (stop === 'refusal') throw fail('refused'); if (stop !== 'end_turn') throw fail('invalid_json');
+    if (stop === 'refusal') throw fail('refused'); if (stop !== 'end_turn') throw fail(stop ? 'cut' : 'invalid_json');
     return out;
   } catch (e) { if (signal?.aborted) throw fail('cancelled'); if (e.code) throw e; throw fail('network'); }
 }
-const sample = { get open() { return !!ai.open && !ai.on; }, limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { const t = await ask(input, opt), i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { throw fail('invalid_json'); } } };
+// Reads an answer with small slips in its JSON: 10,000.00 or 6000/- as a number, a loose quote mark, a missing or extra bracket. Anything else is an error.
+function mend(t) {
+  let i = t.search(/[{[]/); if (i < 0) throw Error('no data');
+  const ws = () => { while (/\s/.test(t[i] || '')) i++; }, bad = () => { throw Error(t.slice(Math.max(0, i - 25), i + 25)); };
+  const str = () => { let o = ''; for (i++; ; i++) { const c = t[i]; if (c === undefined) bad(); if (c === '\\') { const m = /^\\(u[0-9a-f]{4}|["\\/bfnrt])/i.exec(t.slice(i, i + 6)); if (m) { o += JSON.parse('"' + m[0] + '"'); i += m[0].length - 1; } continue; } if (c === '"' && /^\s*([,:}\]]|$)/.test(t.slice(i + 1))) { i++; return o; } o += c; } };
+  const num = inObj => { const m = (inObj ? /^-?\d+(,\d+)*(\.\d+)?/ : /^-?\d+(\.\d+)?/).exec(t.slice(i)); if (!m) bad(); i += m[0].length; const e = /^[.\/-]+(?=\s*[,}\]])/.exec(t.slice(i)); if (e) i += e[0].length; ws(); if (!/^([,}\]]|$)/.test(t.slice(i, i + 1))) bad(); return Number(m[0].replace(/,/g, '')); };
+  const val = inObj => {
+    ws(); const c = t[i];
+    if (c === '"') return str(); if (c === '{') return obj(); if (c === '[') return arr();
+    const w = /^(true|false|null)\b/.exec(t.slice(i)); if (w) { i += w[0].length; return JSON.parse(w[0]); }
+    return num(inObj);
+  };
+  const obj = () => { const o = {}; for (i++; ;) { ws(); const c = t[i]; if (c === '}') { i++; return o; } if (c === undefined || c === ']') return o; if (c === ',') { i++; continue; } if (c !== '"') bad(); const k = str(); ws(); if (t[i] !== ':') bad(); i++; if (k in o) bad(); o[k] = val(true); } };
+  const arr = () => { const a = []; for (i++; ;) { ws(); const c = t[i]; if (c === ']') { i++; return a; } if (c === undefined || c === '}') return a; if (c === ',') { i++; continue; } a.push(val(false)); } };
+  const r = val(false); if (/["\d]/.test(t.slice(i))) bad(); return r;
+}
+const readJson = t => { const i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { } try { const r = mend(t); r.mended = true; return r; } catch (e) { throw fail('invalid_json', String(e.message).replace(/\s+/g, ' ')); } };
+const sample = { get open() { return !!ai.open && !ai.on; }, limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { try { return readJson(await ask(input, opt)); } catch (e) { if (!['invalid_json', 'cut'].includes(e?.code)) throw e; return readJson(await ask(input, { ...opt, again: true })); } } }; // the second request is worded and set differently, or the same answer would come back
 const TYPE = { json: 'application/json', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: TYPE[filename.split('.').pop()] })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); } };
 // Free reading, when the Worker has no key: the person carries the instructions to their own chat and pastes the answer back.
@@ -119,7 +136,7 @@ async function enter(j) {
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => { ai = r; return !!(r.on || r.open); }).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=9'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=10'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {

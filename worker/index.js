@@ -44,10 +44,12 @@ function metered(src, ctx, session, rate, guessIn) {
     cancel(why) { over(); return rd.cancel(why); },
   });
 }
-async function openModel(env, ctx, session, use, text, images) {
+const AGAIN = '\nAn earlier answer to this request was not valid JSON or never ended. Give one short, complete, valid JSON object and stop. At most 3 issues.';
+async function openModel(env, ctx, session, { use, text, max, retry }, images) {
+  if (retry === true) text += AGAIN;
   const { model, rate, extra } = Object.hasOwn(OPEN, use) ? OPEN[use] : OPEN.read;
   try {
-    const out = await env.AI.run(model, { messages: [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }], max_tokens: 16000, temperature: 0, stream: true, ...extra });
+    const out = await env.AI.run(model, { messages: [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }], max_tokens: Math.min(16000, Math.max(1000, Number(max) || 16000)), temperature: retry === true ? 0.4 : 0, stream: true, ...extra });
     return new Response(metered(out, ctx, session, rate, (text.length + CARE.length) / 4 + images.length * 2000), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   } catch (e) {
     console.log('Open model error', model, String(e.message).slice(0, 300));
@@ -70,7 +72,7 @@ async function ask(request, env, ctx) {
   let ok;
   try { ok = await (await fetch(API, { method: 'POST', body: JSON.stringify({ action: 'desk', op: 'ai', session: q.session }) })).json(); } catch { return json({ error: 'busy' }, 502); }
   if (!ok.ok) return json({ error: ok.error || 'Not allowed' }, ok.error === 'auth' ? 401 : ok.error === 'limit' ? 429 : 403);
-  if (!env.ANTHROPIC_API_KEY) return openModel(env, ctx, q.session, q.use, q.text, images);
+  if (!env.ANTHROPIC_API_KEY) return openModel(env, ctx, q.session, q, images);
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
