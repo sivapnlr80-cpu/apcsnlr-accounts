@@ -15,7 +15,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[];
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],requests=[],summary=null,asked=false;
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
@@ -38,11 +38,13 @@ const periodNet=(f,t)=>{const r={};for(const e of between(f,t)){const ty=htype(e
 const dayBefore=d=>{const p=new Date(d);p.setDate(p.getDate()-1);return iso(p)};
 const openingCapital=()=>num(cfg.open.cash)+Object.keys(heads()).reduce((s,k)=>s+(['bank','asset'].includes(htype(k))?1:htype(k)==='liability'?-1:0)*num(cfg.open[k]),0);
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
-const allowed=v=>isGuest?['home','diary','rp','trial'].includes(v):canWrite||!['add','daybook','heads'].includes(v);
+// Guests and employees are not sent the books, so they have the first page only.
+const limited=()=>isGuest||isEmp;
+const allowed=v=>limited()?v==='home':canWrite||!['add','daybook','heads'].includes(v);
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
-const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label>${['xlsx','pdf'].map(k=>`<button ${isGuest?'class="off" aria-disabled="true"':`data-act="${k}"`}>Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
+const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label>${['xlsx','pdf'].map(k=>`<button data-act="${k}">Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 const when=t=>t?new Date(+t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'-';
@@ -179,8 +181,8 @@ heads(){
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
   news:newsPane,
   events:eventsPane,
-  users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="viewer">Viewer (read only)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
-  ${table(['Email','Role',''],users.map(u=>[esc(u.email),esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
+  users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="employee">Employee (yearly summary, news)</option><option value="viewer">EC member (sees all accounts)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
+  ${table(['Email','Role',''],users.map(u=>[esc(u.email),{employee:'Employee',viewer:'EC member',editor:'Editor',admin:'Admin'}[u.role]||esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
   return pick+panes[ui.sec]();
 }};
 
@@ -188,10 +190,10 @@ heads(){
 let otherRange={from:today,to:today},onBook=false;
 function render(){
   if(!ready) return;
-  $('who').textContent='You are logged in as '+me;
+  $('who').textContent=`Signed in as ${me} · ${isAdmin?'Administrator':canWrite?'Editor':isEmp?'Employee':isGuest?'Guest':'EC member'}`;
   const v=view();
-  const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:isGuest?`<a class="off" aria-disabled="true">${VIEWS[k]}</a>`:'';
-  $('nav').innerHTML=MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join('')+'<button id="out">Sign out</button>';
+  const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
+  $('nav').innerHTML=(limited()?`<a href="#home" class="on">Dashboard</a><a href="${HOME}">Association website</a>`:MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join(''))+'<button id="out">Sign out</button>';
   if((v==='daybook')!==onBook){const keepRange={from:ui.from,to:ui.to};Object.assign(ui,otherRange);otherRange=keepRange;onBook=!onBook}
   $('main').innerHTML=V[v]();
 }
@@ -335,7 +337,7 @@ document.addEventListener('click',async ev=>{
 });
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const id=ev.target.id;if(['party','nyf','stockin','issue','eventf'].includes(id)) return;
+  const id=ev.target.id;if(['party','nyf','stockin','issue','eventf','request'].includes(id)) return;
   const b=ev.target.querySelector('button.pri:not([type=button])');b.disabled=true;
   try{
     if(id==='form') await submit();
@@ -485,7 +487,7 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt','clearlog','media'].includes(action);
+  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes) toast('Saving…',true);
@@ -497,11 +499,12 @@ async function api(action,body={}){
 }
 async function setCfg(patch){await api('config',{config:patch});Object.assign(cfg,patch)}
 // The last answer is kept on this device (removed at sign out) so the pages open at once.
-const SAVED='last';
+const SAVED='last2';
+localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;users=j.users||[];logins=j.logins||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isAdmin=j.role==='admin';
+  me=j.email;users=j.users||[];logins=j.logins||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isEmp=j.role==='employee';requests=j.requests||[];summary=j.summary||null;asked=!!j.request;isAdmin=j.role==='admin';
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

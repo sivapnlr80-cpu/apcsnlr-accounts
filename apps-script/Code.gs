@@ -1,5 +1,10 @@
 const COLS = ['id', 'd', 's', 'h', 'p', 'c', 'b', 'k', 'x', 'm', 'enc', 'by', 'at'];
 const DATA = COLS.indexOf('by');
+const ROLES = ['admin', 'editor', 'viewer', 'employee'];
+// Built-in heads for the employees' summary (types as in docs/app.js).
+const INCOME = ['diary', 'diary_old', 'sale', 'sale_diary', 'rent_room', 'rent_apgb', 'interest', 'other_income'];
+const EXPENSE = ['contingent', 'meeting', 'transport', 'felicitation', 'diary_dues', 'bags', 'rent_share', 'electricity', 'property_tax', 'prof_tax', 'maintenance'];
+const NOT_YEARLY = ['ncub', 'apgb', 'fd', 'debtors', 'creditors'];
 
 function setup() {
   const ss = SpreadsheetApp.getActive();
@@ -8,7 +13,7 @@ function setup() {
   };
   make('Entries', COLS);
   make('Diary', ['id', 'data', 'by', 'at']);
-  make('Users', ['email', 'role (admin / editor / viewer)']);
+  make('Users', ['email', 'role (admin / editor / viewer / employee)']);
   make('Config', ['key', 'value']);
   make('Audit', ['time', 'email', 'action', 'details']);
   const users = ss.getSheetByName('Users');
@@ -29,10 +34,14 @@ function doPost(ev) {
     const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
     if (req.action === 'login') return reply({ sid: withLock(() => startLogin(email, role)) });
-    if (req.action === 'load') {
-      return reply({ email: email, role: role, config: getConfig(), entries: readEntries(), diary: readDiary(), users: role === 'admin' ? readUsers() : [], logins: role === 'admin' ? readLogins() : [] });
+    if (req.action === 'load') return reply(loadFor(email, role));
+    if (role === 'guest') {
+      if (req.action !== 'request') return reply({ error: 'Not allowed' });
+      withLock(() => saveRequest(req, email));
+      return reply({ ok: true });
     }
-    if (role === 'guest') return reply({ error: 'Not allowed' });
+    if (role === 'employee' && ['enroll', 'unenroll'].indexOf(req.action) < 0) return reply({ error: 'Not allowed' });
+    const canWrite = role === 'admin' || role === 'editor';
     const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
     if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
@@ -43,10 +52,11 @@ function doPost(ev) {
     try {
       if (req.action === 'enroll') device = enroll(email);
       else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
-      else if (req.action === 'save' && role !== 'viewer') saveEntries(req.entries, email);
-      else if (req.action === 'diary' && role !== 'viewer') saveDiary(req.rows, email);
+      else if (req.action === 'save' && canWrite) saveEntries(req.entries, email);
+      else if (req.action === 'diary' && canWrite) saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
+      else if (req.action === 'decline' && role === 'admin') declineRequest(req, email);
       else if (req.action === 'pin' && role === 'admin') savePin(req.pin, email);
       else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
       else if (req.action === 'clearlog' && role === 'admin') clearLogins(email);
@@ -60,6 +70,71 @@ function doPost(ev) {
   } catch (e) {
     return reply({ error: e.message });
   }
+}
+
+// Each role is sent only what it may see; the page cannot be trusted to hide the rest.
+function loadFor(email, role) {
+  const config = getConfig();
+  if (role === 'guest' || role === 'employee') {
+    const out = { email: email, role: role, config: { events: config.events || [] }, entries: [], diary: [] };
+    if (role === 'guest') out.request = requests().some((r) => r.email === email);
+    else out.summary = yearSummary(config);
+    return out;
+  }
+  const admin = role === 'admin';
+  return { email: email, role: role, config: config, entries: readEntries(), diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [] };
+}
+
+// Yearly totals by head. Heads added by the association are grouped, as their names may be private.
+function yearSummary(config) {
+  if (config.enc) return null;
+  const custom = config.heads || {};
+  const years = {};
+  readEntries().forEach((e) => {
+    if (e.x || NOT_YEARLY.indexOf(e.h) >= 0) return;
+    const type = custom[e.h] ? custom[e.h].t : INCOME.indexOf(e.h) >= 0 ? 'income' : 'expense';
+    if (type !== 'income' && type !== 'expense') return;
+    const known = !custom[e.h] && (type === 'income' ? INCOME : EXPENSE).indexOf(e.h) >= 0;
+    const d = String(e.d);
+    const y = Number(d.slice(0, 4)) - (Number(d.slice(5, 7)) < 4 ? 1 : 0);
+    const side = (years[y] = years[y] || { income: {}, expense: {} })[type];
+    const h = known ? e.h : 'other';
+    const v = (Number(e.c) || 0) + (Number(e.b) || 0);
+    side[h] = Math.round(((side[h] || 0) + ((e.s === 'R') === (type === 'income') ? v : -v)) * 100) / 100;
+  });
+  return years;
+}
+
+function requestSheet() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Requests') || ss.insertSheet('Requests').appendRow(['email', 'name', 'cadre', 'office', 'time']);
+}
+
+function requests() {
+  if (!sheet('Requests')) return [];
+  return requestSheet().getDataRange().getValues().slice(1)
+    .map((r) => ({ email: String(r[0]), name: String(r[1]), cadre: String(r[2]), office: String(r[3]), at: Number(r[4]) }));
+}
+
+function saveRequest(req, email) {
+  const [name, cadre, office] = ['name', 'cadre', 'office'].map((k) => String(req[k] || '').trim().slice(0, 80));
+  if (!name || !cadre || !office) throw new Error('Fill all the boxes');
+  const list = requests();
+  if (list.some((r) => r.email === email)) throw new Error('Your request is already with the association');
+  if (list.length >= 300) throw new Error('Too many requests are waiting, try again later');
+  requestSheet().appendRow([safe(email), safe(name), safe(cadre), safe(office), Date.now()]);
+}
+
+function dropRequest(user) {
+  const sh = requestSheet();
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) if (String(data[i][0]) === user) sh.deleteRow(i + 1);
+}
+
+function declineRequest(req, email) {
+  const user = String(req.email || '').trim().toLowerCase();
+  dropRequest(user);
+  audit(email, 'request', user + ' declined');
 }
 
 function reply(o) {
@@ -171,7 +246,7 @@ function roleOf(email) {
   const row = sheet('Users').getDataRange().getValues().slice(1)
     .find((r) => String(r[0]).trim().toLowerCase() === email);
   const role = row && String(row[1]).trim().toLowerCase();
-  return ['admin', 'editor', 'viewer'].indexOf(role) >= 0 ? role : null;
+  return ROLES.indexOf(role) >= 0 ? role : null;
 }
 
 function readUsers() {
@@ -183,12 +258,15 @@ function readUsers() {
 function saveUser(req, email) {
   const user = String(req.email || '').trim().toLowerCase();
   const role = req.role;
-  if (!/^[^\s@=+]+@[^\s@]+\.[^\s@]+$/.test(user) || ['', 'admin', 'editor', 'viewer'].indexOf(role) < 0) throw new Error('Bad user');
+  if (!/^[^\s@=+]+@[^\s@]+\.[^\s@]+$/.test(user) || (role !== '' && ROLES.indexOf(role) < 0)) throw new Error('Bad user');
   if (user === email) throw new Error('You cannot change your own access');
   const sh = sheet('Users');
   const data = sh.getDataRange().getValues();
   for (let i = data.length - 1; i > 0; i--) if (String(data[i][0]).trim().toLowerCase() === user) sh.deleteRow(i + 1);
-  if (role) sh.appendRow([safe(user), role]);
+  if (role) {
+    sh.appendRow([safe(user), role]);
+    dropRequest(user);
+  }
   else dropDevices((r) => r[1] === user);
   audit(email, 'user', user + ' ' + (role || 'removed'));
 }

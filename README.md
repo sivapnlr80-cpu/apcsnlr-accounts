@@ -33,7 +33,17 @@ Run `setup` once in the editor it prints. To update later, `git pull` and run th
 
 ## Users
 
-Admins add or remove users in Settings (roles: `admin`, `editor`, `viewer`). `viewer` sees Dashboard, Ledger, reports and Diary abstract, with downloads. Any other Google account can sign in and see only Dashboard, Receipts & Payments and Trial Balance, without downloads. Do not share the Sheet itself with members.
+Admins add or remove users in Settings. The server sends each role only its own data:
+
+| Role | Sees |
+|---|---|
+| no login | the home page |
+| guest (any Google account) | news and events, and a form to ask for employee access |
+| `employee` | news and events, and yearly income and expenses by head |
+| `viewer` (EC member) | all accounts and the diary abstract, read only, with downloads |
+| `editor`, `admin` | the same, with entry; `admin` also has Settings and access requests |
+
+Heads added in Settings are shown to employees together as "Other". With encryption on, the server cannot read the amounts, so employees get no summary. Do not share the Sheet itself with members.
 
 ## Security
 

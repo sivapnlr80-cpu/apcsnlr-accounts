@@ -10,8 +10,9 @@ function months(){
       inc:sumV(net.filter(([k])=>htype(k)==='income')),exp:sumV(net.filter(([k])=>htype(k)==='expense'))};
   });
 }
-const kpi=(icon,title,value,note,cls='')=>`<div class="card kpi"><div class="mu"><i>${icon}</i>${title}</div><div class="val ${cls}" title="₹${fmt(value)}">${short(value)}</div><div class="mu note">${note}</div></div>`;
-V.home=function(){
+const kpi=(icon,title,value,note,cls='')=>`<div class="card kpi"><div class="mu">${svg(icon)}${title}</div><div class="val ${cls}" title="₹${fmt(value)}">${short(value)}</div><div class="mu note">${note}</div></div>`;
+V.home=()=>isGuest?guestPage():isEmp?employeePage():ecPage();
+function ecPage(){
   const b=balances('9999'),M=months(),now=today.slice(0,7);
   const net=Object.entries(periodNet(fy(),'9999'));
   const ti=sumV(net.filter(([k])=>htype(k)==='income')),te=sumV(net.filter(([k])=>htype(k)==='expense')),sur=ti-te;
@@ -26,7 +27,7 @@ V.home=function(){
   <details><summary class="mu">View as table</summary>${table(['Month','Income ₹','Expenses ₹'],M.map(x=>[x.name,fmt(x.inc),fmt(x.exp)]),[1,2])}</details></div>`;
   return `<div class="dash"><div class="head"><h2>Dashboard</h2><span class="mu">FY ${fy().slice(0,4)}-${String(+fy().slice(0,4)+1).slice(2)} · as on ${dmy(today)}</span></div>
   ${neg.length?`<p class="card warn">⚠ ${neg.map(k=>esc(hname(k))).join(', ')}: balance is negative. Check that the opening balance is entered${isAdmin?' in <a href="#heads">Settings</a>':''}.</p>`:''}
-  <div class="kpis">${kpi('💵','Cash in hand',cash,'₹'+fmt(cash))}${kpi('🏦','Bank balance',bank,banks.length+' account(s)',bank<0?'out':'')}${kpi('📈','Income this FY',ti,'This month '+short(cur.inc),'in')}${kpi('📉','Expenses this FY',te,'This month '+short(cur.exp),'out')}${kpi(sur>=0?'✅':'⚠',sur>=0?'Surplus this FY':'Deficit this FY',Math.abs(sur),ti>0?Math.round(sur/ti*100)+'% of income':'',sur>=0?'in':'out')}</div>
+  ${requestCard()}<div class="kpis">${kpi('cash','Cash in hand',cash,'₹'+fmt(cash))}${kpi('bank','Bank balance',bank,banks.length+' account(s)',bank<0?'out':'')}${kpi('up','Income this FY',ti,'This month '+short(cur.inc),'in')}${kpi('down','Expenses this FY',te,'This month '+short(cur.exp),'out')}${kpi('sum',sur>=0?'Surplus this FY':'Deficit this FY',Math.abs(sur),ti>0?Math.round(sur/ti*100)+'% of income':'',sur>=0?'in':'out')}</div>
   ${trend}<div class="two">${stockCard()}${diaryCard()}</div></div>`;
-};
+}
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-month]');if(t){DASH.m=+t.dataset.month;render()}});

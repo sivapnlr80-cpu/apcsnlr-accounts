@@ -84,7 +84,7 @@ async function changeRule(patch){
 const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
 V.diary=function(){
-  // Guests and viewers only read: the Abstract and the printed-register view.
+  // EC members only read: the Abstract and the printed-register view.
   if(!canWrite){DV.edit=DV.ny=null;if(DV.tab!=='register') DV.tab='abstract'}
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
   const years=[...new Set([y,+today.slice(0,4),+today.slice(0,4)+1,...Object.values(diary).map(r=>r.y)])].sort();
