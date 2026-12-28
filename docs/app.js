@@ -172,7 +172,7 @@ trial(){
 },
 heads(){
   const dis=isAdmin?'':'disabled';
-  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
+  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -188,6 +188,7 @@ heads(){
   undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
   news:newsPane,
   events:eventsPane,
+  meet:meetPane,
   users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="employee">Employee (yearly summary, news)</option><option value="viewer">EC member (sees all accounts)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
   ${table(['Email','Role',''],users.map(u=>[esc(u.email),{employee:'Employee',viewer:'EC member',editor:'Editor',admin:'Admin'}[u.role]||esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
   return pick+panes[ui.sec]();
@@ -504,7 +505,7 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram'].includes(action);
+  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes) toast('Saving…',true);
@@ -521,7 +522,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;tg=j.telegram||tg;users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

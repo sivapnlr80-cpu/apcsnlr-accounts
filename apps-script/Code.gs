@@ -57,6 +57,7 @@ function doPost(ev) {
       else if (req.action === 'diary' && canWrite) saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
+      else if (req.action === 'meeting' && role === 'admin') saveMeeting(req, email);
       else if (req.action === 'decline' && role === 'admin') declineRequest(req, email);
       else if (req.action === 'pin' && role === 'admin') savePin(req.pin, email);
       else if (req.action === 'decrypt' && role === 'admin') decrypt(req, email);
@@ -85,7 +86,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: readMeetings(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -170,6 +171,33 @@ function telegram(req, email) {
   }
   PropertiesService.getScriptProperties().setProperty('TELEGRAM', JSON.stringify(s));
   return { telegram: telegramView(s), sent: sent, failed: failed };
+}
+
+// Kept out of Config, which also reaches employees and the public in part.
+function readMeetings() {
+  const sh = sheet('Meetings');
+  return sh ? sh.getDataRange().getValues().slice(1).map((r) => JSON.parse(r[1])) : [];
+}
+
+function saveMeeting(req, email) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName('Meetings') || ss.insertSheet('Meetings').appendRow(['id', 'data', 'by', 'at']);
+  const m = req.meeting || {};
+  const id = String(req.remove || m.id || '');
+  if (!/^[\w-]{1,40}$/.test(id)) throw new Error('Bad meeting');
+  const i = sh.getDataRange().getValues().map((r) => String(r[0])).indexOf(id);
+  if (req.remove) {
+    if (i > 0) sh.deleteRow(i + 1);
+    audit(email, 'meeting', 'deleted ' + id);
+    return;
+  }
+  const text = (k, max) => String(m[k] || '').trim().slice(0, max);
+  const data = { id: id, d: text('d', 10), t: text('t', 120), agenda: text('agenda', 5000), minutes: text('minutes', 20000), resolutions: text('resolutions', 8000) };
+  if (!/^\d{4}-\d\d-\d\d$/.test(data.d) || !data.t) throw new Error('Enter the date and name');
+  const row = [safe(id), JSON.stringify(data), safe(email), new Date()];
+  if (i < 0) sh.appendRow(row);
+  else sh.getRange(i + 1, 1, 1, 4).setValues([row]);
+  audit(email, 'meeting', 'saved ' + id);
 }
 
 function requestSheet() {
