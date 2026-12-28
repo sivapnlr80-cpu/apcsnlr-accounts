@@ -6,8 +6,7 @@ body{background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,"Segoe UI",R
 a{color:var(--navy)}
 :focus-visible{outline:3px solid #f2a900;outline-offset:2px}
 .top{display:flex;justify-content:flex-end;gap:8px;padding:6px max(12px,calc((100% - 1080px)/2));background:var(--deep)}
-.top a,.top button{min-height:40px;padding:6px 16px;border:1px solid #ffffff80;border-radius:6px;background:none;color:#fff;font-family:inherit;font-size:15px;font-weight:600;line-height:26px;text-decoration:none;cursor:pointer}
-.top a{background:#fff;border-color:#fff;color:var(--deep)}
+.top button{min-height:40px;padding:6px 16px;border:1px solid #ffffff80;border-radius:6px;background:none;color:#fff;font-family:inherit;font-size:15px;font-weight:600;line-height:26px;text-decoration:none;cursor:pointer}
 header{display:flex;justify-content:center;align-items:center;gap:clamp(8px,3vw,36px);padding:14px 12px;background:#fff;text-align:center;font-family:"Trebuchet MS",Verdana,Arial,sans-serif;border-bottom:4px solid;border-image:linear-gradient(90deg,#d32f2f,#f57c00,#fbc02d,#2e7d32,#1565c0,#6a1b9a) 1}
 header>div{max-width:720px;min-width:0}
 header img{flex:none;width:clamp(64px,10vw,118px);height:auto}
@@ -19,7 +18,6 @@ header b{display:block;font-size:13px;color:#b71c1c}header small{display:block;f
 main{max-width:1112px;margin:auto;padding:20px 16px}
 nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
 a.go,.go>a{display:block;height:100%;padding:20px 22px;border:1px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);text-decoration:none}
-a.go.main{background:var(--navy);color:#fff}
 .go b{display:block;font-size:21px;line-height:1.3}.go span{display:block;margin-top:2px;font-size:15px}
 a.go:hover b,.go>a:hover b{text-decoration:underline}
 .go .phone{display:none}
