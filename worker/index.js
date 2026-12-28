@@ -7,24 +7,57 @@ const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-header
 const json = (body, status = 200) => Response.json(body, { status, headers: { ...CORS, 'cache-control': 'no-store' } });
 const MAX = 12e6;
 
+// rate = credits (neurons) for a million input and output tokens, from Cloudflare's price list.
 // read = English papers and all texts, te = Telugu papers.
 const OPEN = {
-  read: { model: '@cf/qwen/qwen3.8-27b', extra: { chat_template_kwargs: { enable_thinking: false } } },
-  te: { model: '@cf/meta/llama-4-scout-17b-16e-instruct', extra: {} },
+  read: { model: '@cf/qwen/qwen3.8-27b', rate: [40909, 290909], extra: { chat_template_kwargs: { enable_thinking: false } } },
+  te: { model: '@cf/meta/llama-4-scout-17b-16e-instruct', rate: [24545, 77273], extra: {} },
 };
 const CARE = '\nCopy only words that are really written on the page. If a word or name cannot be read, write "?" and set unsure to true where that field exists; never supply a likely name. Read both sides of the book. An opening or closing balance row is not an entry. Put each amount in the column in which it is written.';
-async function openModel(env, use, text, images) {
-  const { model, extra } = Object.hasOwn(OPEN, use) ? OPEN[use] : OPEN.read;
+const tell = (session, body) => fetch(API, { method: 'POST', body: JSON.stringify({ action: 'desk', op: 'used', session, ...body }) }).then((r) => r.text()).catch(() => {});
+// Passes the answer on unchanged and, at its end, tells the backend how many credits it used.
+function metered(src, ctx, session, rate, guessIn) {
+  const rd = src.getReader(), td = new TextDecoder();
+  let buf = '', out = 0, usage = null, over;
+  ctx.waitUntil(new Promise((ok) => { over = ok; }).then(() => {
+    const est = !usage, i = est ? guessIn : usage.prompt_tokens, o = est ? out / 3 : usage.completion_tokens;
+    return tell(session, { n: Math.max(1, Math.round((i * rate[0] + o * rate[1]) / 1e6)), est });
+  }));
+  const look = (l) => {
+    if (!l.startsWith('data:')) return;
+    try {
+      const d = JSON.parse(l.slice(5));
+      out += (d.choices?.[0]?.delta?.content ?? d.response ?? '').length;
+      if (d.usage?.prompt_tokens > 0 && d.usage.completion_tokens >= 0) usage = d.usage;
+    } catch { }
+  };
+  return new ReadableStream({
+    async pull(c) {
+      try {
+        const { done, value } = await rd.read();
+        if (done) { look(buf); over(); return c.close(); }
+        c.enqueue(value);
+        buf += td.decode(value, { stream: true });
+        const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(look);
+      } catch (e) { over(); c.error(e); }
+    },
+    cancel(why) { over(); return rd.cancel(why); },
+  });
+}
+async function openModel(env, ctx, session, use, text, images) {
+  const { model, rate, extra } = Object.hasOwn(OPEN, use) ? OPEN[use] : OPEN.read;
   try {
     const out = await env.AI.run(model, { messages: [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }], max_tokens: 16000, temperature: 0, stream: true, ...extra });
-    return new Response(out, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    return new Response(metered(out, ctx, session, rate, (text.length + CARE.length) / 4 + images.length * 2000), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   } catch (e) {
     console.log('Open model error', model, String(e.message).slice(0, 300));
-    return /4006|daily free allocation|neurons/i.test(e.message) ? json({ error: 'limit' }, 429) : json({ error: 'busy' }, 502);
+    if (!/4006|daily free allocation|neurons/i.test(e.message)) return json({ error: 'busy' }, 502);
+    ctx.waitUntil(tell(session, { full: true }));
+    return json({ error: 'limit' }, 429);
   }
 }
 
-async function ask(request, env) {
+async function ask(request, env, ctx) {
   if (request.headers.get('origin') !== SITE) return json({ error: 'Not allowed' }, 403);
   if (!env.ANTHROPIC_API_KEY && !env.AI) return json({ error: 'off' }, 503);
   if (Number(request.headers.get('content-length')) > MAX) return json({ error: 'too large' }, 413);
@@ -37,7 +70,7 @@ async function ask(request, env) {
   let ok;
   try { ok = await (await fetch(API, { method: 'POST', body: JSON.stringify({ action: 'desk', op: 'ai', session: q.session }) })).json(); } catch { return json({ error: 'busy' }, 502); }
   if (!ok.ok) return json({ error: ok.error || 'Not allowed' }, ok.error === 'auth' ? 401 : ok.error === 'limit' ? 429 : 403);
-  if (!env.ANTHROPIC_API_KEY) return openModel(env, q.use, q.text, images);
+  if (!env.ANTHROPIC_API_KEY) return openModel(env, ctx, q.session, q.use, q.text, images);
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
@@ -54,10 +87,10 @@ async function ask(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (new URL(request.url).pathname !== '/api/ai') return env.ASSETS.fetch(request);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method === 'GET') return json({ on: !!env.ANTHROPIC_API_KEY, open: !!env.AI });
-    return request.method === 'POST' ? ask(request, env) : json({ error: 'Not allowed' }, 405);
+    return request.method === 'POST' ? ask(request, env, ctx) : json({ error: 'Not allowed' }, 405);
   },
 };

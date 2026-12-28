@@ -172,7 +172,7 @@ trial(){
 },
 heads(){
   const dis=isAdmin?'':'disabled';
-  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
+  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -186,6 +186,7 @@ heads(){
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
   undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
+  ai:aiPane,
   news:newsPane,
   events:eventsPane,
   meet:meetPane,
@@ -194,6 +195,29 @@ heads(){
   return pick+panes[ui.sec]();
 }};
 
+// Free AI credits of the Coop Audit Desk (Cloudflare), counted by the backend after each reading.
+let aiUse=null,aiBusy=false;
+async function loadAi(){
+  if(aiBusy) return;
+  aiBusy=true;
+  try{aiUse=(await api('aiuse')).ai}catch(e){aiUse={error:e.message}}
+  aiBusy=false;
+  if(view()==='heads'&&ui.sec==='ai') render();
+}
+function aiPane(){
+  const again='<button type="button" data-act="aiuse">Refresh</button>';
+  if(!aiUse){loadAi();return '<div class="card"><h3>AI usage</h3><p class="mu">Loading…</p></div>'}
+  if(aiUse.error) return `<div class="card"><h3>AI usage</h3><p class="out">Could not load: ${esc(aiUse.error)}</p>${again}</div>`;
+  const {free,each,max,today:d,log}=aiUse,int=n=>Math.round(n).toLocaleString('en-IN'),used=d.n||0,left=d.full?0:Math.max(0,free-used);
+  const n=log.reduce((s,r)=>s+r[2],used),c=log.reduce((s,r)=>s+r[3],d.done||0),each1=c?n/c:0,missed=d.all-(d.done||0);
+  const tile=(i,t,v,s)=>`<div class="card kpi"><div class="mu"><i>${i}</i>${t}</div><div class="val">${v}</div><small class="mu">${s}</small></div>`;
+  return `<div class="kpis">${tile('🔋','Balance today',int(left),`of ${int(free)} free credits`)}${tile('🤖','Used today',int(used),`${d.all} request${d.all===1?'':'s'}, limit ${max}`)}${tile('📄','Can still read',each1?'about '+int(Math.min(left/each1,max-d.all)):'-',each1?`requests, at ${int(each1)} credits each`:'shown after the first reading')}</div>
+  <div class="card"><h3>Today</h3><div class="meter" role="img" aria-label="${int(free-left)} of ${int(free)} credits used"><i style="width:${Math.min(100,(free-left)/free*100)}%"></i></div>
+  ${d.full?'<p class="out">Cloudflare says today\'s free credits are finished.</p>':''}${missed>0&&!d.full?`<p class="out">${missed} request${missed===1?' has':'s have'} no credit count, so the real balance may be lower.</p>`:''}
+  <p class="mu">Credits start again at 5:30 am. On Cloudflare's Free plan nothing is charged; reading stops when they finish. This is the app's own count${d.est?`, partly estimated (${d.est} request${d.est===1?'':'s'})`:''}; the exact figure is in Cloudflare, under Workers AI. One person can make ${each} requests a day.</p>${again}</div>
+  <div class="card"><h3>By person, today</h3>${Object.keys(d.by).length?table(['Email','Requests','Credits'],Object.entries(d.by).sort((a,b)=>b[1]-a[1]).map(([e,k])=>[esc(e),k,int(d.nby?.[e]||0)]),[1,2]):'<p class="mu">No readings today.</p>'}</div>
+  <div class="card"><h3>Earlier days</h3>${log.length?table(['Date','Requests','Credits'],[...log].reverse().map(r=>[dmy(r[0]),r[1],r[3]?int(r[2]):'Not counted']),[1,2]):'<p class="mu">The daily history starts tomorrow.</p>'}</div>`;
+}
 // The Day Book keeps its own dates, today until changed; the reports keep the financial year.
 let otherRange={from:today,to:today},onBook=false;
 function render(){
@@ -321,6 +345,7 @@ document.addEventListener('click',async ev=>{
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
     try{await api('user',{email:t.dataset.udel,role:''});await reload();toast('User removed');render()}catch(err){fail(err)}
   }
+  else if(t.dataset.act==='aiuse'){aiUse=null;render()}
   else if(t.dataset.act==='clearlog'){
     if(!confirm('Clear the whole login log? This cannot be undone.')) return;
     try{await api('clearlog');logins=[];await reload();toast('Login log cleared');render()}catch(err){fail(err)}

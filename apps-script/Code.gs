@@ -47,6 +47,7 @@ function doPost(ev) {
     if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
+    if (req.action === 'aiuse') return reply(role === 'admin' ? aiUse() : { error: 'Not allowed' });
     if (req.action === 'telegram') return reply(role === 'admin' ? telegram(req, email) : { error: 'Not allowed' });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -141,6 +142,7 @@ function desk(req) {
   if (req.op === 'list') return { docs: deskList(email, deskPath(req.path)) };
   if (req.op === 'write') return withLock(() => deskWrite(email, req.ops));
   if (req.op === 'ai') return withLock(() => deskCount(email));
+  if (req.op === 'used') return withLock(() => deskUsed(email, req));
   return { error: 'Not allowed' };
 }
 
@@ -215,17 +217,52 @@ function deskWrite(email, ops) {
   return { ok: true };
 }
 
+// Today's AI use. The day is Cloudflare's: its free credits start again at 00:00 UTC, 5:30 am in India.
+const DESK_FREE = 10000; // free credits (neurons) a day
+function deskUse() {
+  const props = PropertiesService.getScriptProperties();
+  const day = Utilities.formatDate(new Date(), 'Etc/UTC', 'yyyy-MM-dd');
+  const use = JSON.parse(props.getProperty('DESK_AI') || '{}');
+  if (use.day === day) return use;
+  // The finished day goes to the history, 30 days at most.
+  if (use.day && use.all) {
+    const log = JSON.parse(props.getProperty('DESK_AI_LOG') || '[]').filter((r) => r[0] !== use.day);
+    log.push([use.day, use.all, use.n || 0, use.done || 0]);
+    props.setProperty('DESK_AI_LOG', JSON.stringify(log.slice(-30)));
+  }
+  return { day: day, all: 0, by: {} };
+}
+
 // Asked by the AI worker (worker/index.js) before each request.
 function deskCount(email) {
-  const props = PropertiesService.getScriptProperties();
-  const day = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
-  let use = JSON.parse(props.getProperty('DESK_AI') || '{}');
-  if (use.day !== day) use = { day: day, all: 0, by: {} };
+  const use = deskUse();
   if ((use.by[email] || 0) >= DESK_AI_EACH || use.all >= DESK_AI_ALL) return { error: 'limit' };
   use.by[email] = (use.by[email] || 0) + 1;
   use.all++;
-  props.setProperty('DESK_AI', JSON.stringify(use));
+  PropertiesService.getScriptProperties().setProperty('DESK_AI', JSON.stringify(use));
   return { ok: true };
+}
+
+// Told by the worker after each request: the credits it used, or that Cloudflare's free credits are finished.
+function deskUsed(email, req) {
+  const use = deskUse();
+  if (req.full) use.full = Date.now();
+  else {
+    const n = Math.round(Number(req.n) || 0);
+    if (n <= 0 || n > DESK_FREE || (use.done || 0) >= use.all) return { ok: true };
+    use.n = (use.n || 0) + n;
+    use.done = (use.done || 0) + 1;
+    if (req.est) use.est = (use.est || 0) + 1;
+    use.nby = use.nby || {};
+    use.nby[email] = (use.nby[email] || 0) + n;
+  }
+  PropertiesService.getScriptProperties().setProperty('DESK_AI', JSON.stringify(use));
+  return { ok: true };
+}
+
+function aiUse() {
+  const use = withLock(deskUse);
+  return { ai: { free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
 }
 
 // The bot's token stays in Script Properties and is never sent to the page.
