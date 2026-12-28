@@ -1,8 +1,8 @@
-// Runs the Coop Audit Desk on the association's website: Google sign-in, storage in the
-// association's Sheet (apps-script/Code.gs, "desk") and AI through the website's Worker.
+// Runs the Coop Audit Desk on the website: Google sign-in, storage in the
+// administrator's Sheet (apps-script/Code.gs, "desk") and AI through the website's Worker.
 {
 const $ = id => document.getElementById(id), AI = 'https://connectcoops.sivapnlr80.workers.dev/api/ai', IDLE = 30 * 60e3;
-const ROLE = { admin: 'Administrator', editor: 'Editor', viewer: 'EC member', employee: 'Member' };
+const ROLE = { admin: 'Administrator', editor: 'Editor', viewer: 'EC member', employee: 'Employee' };
 const keep = { get: k => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch { } } };
 let session = keep.get('desk'), me = '', first = null, token = '', renew = null;
 const fail = (code, message) => Object.assign(new Error(message || code), { code });
@@ -85,22 +85,22 @@ async function signed(r) {
     j.role === 'guest' ? guest(j) : enter(j);
   } catch (e) { m.textContent = e.code === 'network' ? 'No connection. Try again.' : 'Sign-in failed. Try again.'; }
 }
-// Signed in, but not approved: this page stays, with a request form (the same one as Association Accounts).
+// Signed in, but not approved: this page stays, with a request form (the same list as in Association Accounts).
 function guest(j) {
   const d = $('door'), p = (t, c) => { const x = document.createElement('p'); x.textContent = t; if (c) x.className = c; return x; }, h = document.createElement('h2'), out = document.createElement('button');
   out.textContent = 'Use another account'; out.onclick = () => { google.accounts.id.disableAutoSelect(); location.reload(); };
-  const sent = () => { h.textContent = 'Request sent'; d.replaceChildren(h, p(`The association will check your details. After approval, sign in again as ${j.email}.`), out); };
+  const sent = () => { h.textContent = 'Request sent'; d.replaceChildren(h, p(`The administrator will check your details. After approval, sign in again as ${j.email}.`), out); };
   if (j.asked) return sent();
   h.textContent = 'Request access'; const f = document.createElement('form'), msg = p('', 'bad'); msg.setAttribute('role', 'status');
   f.innerHTML = '<label>Full name<input id="rn" maxlength="80" autocomplete="name" required></label><label>Designation<input id="rc" maxlength="80" autocomplete="organization-title" required></label><label>Office<input id="ro" maxlength="80" required></label><button class="go">Send request</button>';
   f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; msg.textContent = ''; try { const r = await (await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action: 'request', token, name: $('rn').value, cadre: $('rc').value, office: $('ro').value }) })).json(); if (r.error) throw new Error(r.error === 'auth' ? 'Sign in again and resend' : r.error); sent(); } catch (x) { msg.textContent = x.message; b.disabled = false; } };
-  d.replaceChildren(h, p(`${j.email} is not approved yet. Tell the association who you are.`), f, msg, out);
+  d.replaceChildren(h, p(`${j.email} is not approved yet. Send your details to the administrator.`), f, msg, out);
 }
 async function enter(j) {
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => !!r.on).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=1'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=2'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {

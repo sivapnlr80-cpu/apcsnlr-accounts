@@ -9,16 +9,16 @@
 <link rel="preload" href="anek-latin.woff2" as="font" type="font/woff2" crossorigin>
 <title>Coop Audit Desk</title>
 <meta name="description" content="Prepares the yearly audit of a cooperative society from its cash book, bank statements and last year's report.">
-<link rel="stylesheet" href="app.css?v=1">
-<link rel="stylesheet" href="site.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="site.css?v=2">
 </head>
 <body>
 <div id="home">
-<div class="top"><img src="../logo.png" alt="" width="80" height="90"><span>The Andhra Pradesh Co-operative Service Association<small>District Unit: SPSR Nellore</small></span><a href="https://connectcoops.sivapnlr80.workers.dev/">Association website</a></div>
+<div class="top"><img src="../connect.png" alt="Connecting Cooperatives" width="121" height="95"><span>Audit Management System</span><a href="https://connectcoops.sivapnlr80.workers.dev/">Home</a></div>
 <section class="lead"><div class="wrap">
 <div><h1><span class="gloss">Coop Audit Desk</span></h1>
 <p>Prepares the yearly audit of a cooperative society. The app reads the papers and does the arithmetic; the auditor answers its questions and decides what is a defect.</p>
-<div id="door" class="door"><h2>Sign in</h2><p>For EC members, members and administrators of the association.</p><div id="gbtn"></div><p id="gmsg" role="status">Loading Google sign-in...</p></div></div>
+<div id="door" class="door"><h2>Sign in</h2><p>With Gmail, for employees accepted by the administrator.</p><div id="gbtn"></div><p id="gmsg" role="status">Loading Google sign-in...</p></div></div>
 <img class="art" src="ledger.svg" alt="An open cash book beside a finished audit report" width="620" height="470">
 </div></section>
 <section class="flow"><div class="wrap"><div><b>Give it three papers</b>Cash book, bank statements, last year's audit report</div><div><b>Answer its questions</b>One at a time, in Telugu or English</div><div><b>Take the reports</b>Statements, defect sheet and the full audit report</div></div></section>
@@ -33,12 +33,12 @@
 <div class="sample"><figure><figcaption>Sample question, with made-up figures</figcaption><p class="q">Rs. 5,000.00 is dated 12-04-2025 in the cash book, but 22-04-2025 in the bank. What is the reason for the gap?</p><div class="pick"><span>There is no defect</span><span>Record as a defect</span></div></figure>
 <figure><figcaption>What goes into the defect sheet</figcaption><p class="q">Rs. 5,000.00 is entered in the cash book on 12-04-2025 (p.6), but the bank date is 22-04-2025.</p></figure></div>
 </section>
-<section class="wrap notes"><div><h3>Who can use it</h3><p>EC members, members and administrators whose Gmail address the association has approved. Others can sign in once and send a request.</p></div><div><h3>Whose data is seen</h3><p>Each person sees only the audits they started. The data is kept in the association's Google account, which its administrator can open. Photos are not kept.</p></div><div><h3>What stays with the auditor</h3><p>The app can misread handwriting. Check every figure with the books before signing a report.</p></div></section>
+<section class="wrap notes"><div><h3>Who can use it</h3><p>Employees whose Gmail address the administrator has accepted. Others can sign in once and send a request.</p></div><div><h3>Whose data is seen</h3><p>Each person sees only the audits they started. The data is kept in the administrator's Google account, which the administrator can open. Photos are not kept.</p></div><div><h3>What stays with the auditor</h3><p>The app can misread handwriting. Check every figure with the books before signing a report.</p></div></section>
 <footer>© 2026 sivapnlr80. All rights reserved.</footer>
 </div>
 <div id="app" hidden></div>
 <dialog id="again"><h2>Sign in again</h2><p>Your sign-in has expired. Nothing you entered is lost; sign in with the same account to continue.</p><div id="gagain"></div><p id="amsg" class="bad" role="status"></p></dialog>
 <script src="../config.js"></script>
-<script src="site.js?v=1"></script>
+<script src="site.js?v=2"></script>
 </body>
 </html>
