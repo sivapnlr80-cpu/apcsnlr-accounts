@@ -25,7 +25,7 @@ function again() {
 
 // ---------- storage in the shape app.js expects: collection(path).get(), .doc(id).get/set/delete
 const queue = new Map(); let timer, sending = false;
-const mark = t => { if ($('saved')) $('saved').textContent = t; };
+const mark = t => { const e = $('saved'); if (e) { e.textContent = t; e.toggleAttribute('data-bad', t.startsWith('Not')); } };
 const text = o => JSON.stringify(o).replace(/[\ud800-\udfff]/g, c => '\\u' + c.charCodeAt(0).toString(16));
 function add(path, id, data) { return new Promise((ok, no) => { const k = path + '|' + id, old = queue.get(k); queue.set(k, { path, id, data, done: [...(old?.done || []), { ok, no }] }); mark('Saving...'); clearTimeout(timer); timer = setTimeout(flush, 900); }); }
 async function flush() {
@@ -99,20 +99,21 @@ function guest(j) {
   d.replaceChildren(h, p(`${j.email} is not approved yet. Send your details to the administrator.`), f, msg, out);
 }
 async function enter(j) {
+  if (token) { keep.set('t', token); keep.set('seen', String(Date.now())); } // the dashboard opens with the same sign-in
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => !!r.on).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
   try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=2'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
-  const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
+  const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {
   if (queue.size || sending) { await Promise.race([(async () => { while (queue.size || sending) { flush(); await new Promise(r => setTimeout(r, 300)); } })(), new Promise(r => setTimeout(r, 15e3))]); if (queue.size || sending) { mark('Not saved yet. Check the network.'); return false; } }
-  const s = session; session = ''; me = ''; keep.set('desk', ''); window.google?.accounts.id.disableAutoSelect();
+  const s = session; session = ''; me = ''; for (const k of ['desk', 't', 'seen', 'sid']) keep.set(k, ''); try { localStorage.removeItem('last2'); } catch { } window.google?.accounts.id.disableAutoSelect();
   try { await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action: 'desk', op: 'close', session: s }), keepalive: true }); } catch { } location.reload(); return true;
 }
 // Signs out after 30 idle minutes, but not while pages are being read.
 let seen = Date.now();
-for (const n of ['click', 'keydown', 'touchstart', 'scroll', 'input']) addEventListener(n, () => { seen = Date.now(); }, { passive: true, capture: true });
+for (const n of ['click', 'keydown', 'touchstart', 'scroll', 'input']) addEventListener(n, () => { const n = Date.now(); if (me && n - seen > 1000 && keep.get('t')) keep.set('seen', String(n)); seen = n; }, { passive: true, capture: true });
 setInterval(() => { if (me && !renew) { if (site.busy()) seen = Date.now(); else if (Date.now() - seen > IDLE) out(); } }, 30e3);
 addEventListener('beforeunload', e => { if (me && (queue.size || sending || site.busy())) e.preventDefault(); });
 

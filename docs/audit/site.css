@@ -11,3 +11,5 @@ footer{background:#0c1848;color:#fff;text-align:center;padding:22px 16px;font-si
 dialog{max-width:440px;border:0;border-radius:20px;padding:26px;background:var(--card);color:var(--ink)}dialog::backdrop{background:#0b1440cc}dialog h2{margin-bottom:8px}
 @media(max-width:860px){.lead .wrap,.sample,.notes,.flow .wrap{grid-template-columns:minmax(0,1fr)}.lead .art{width:100%;margin:0 auto -14px;max-width:520px}.door{margin-bottom:0;max-width:none}.how li,.how li:nth-child(n){grid-column:1/-1}.lead p{font-size:18px}}
 @media(max-width:700px){.top img{width:60px}#acct{order:1}#bar h1{order:0}#bar .soc{order:2}#acct .who{display:none}}
+#acct a{color:inherit;font-weight:650}
+#saved:empty{display:none}@media(max-width:700px){#acct{gap:10px}#acct #saved:not([data-bad]){display:none}#acct button{padding:4px 10px}#bar h1{gap:7px;font-size:17px}#bar .wrap{column-gap:8px}}

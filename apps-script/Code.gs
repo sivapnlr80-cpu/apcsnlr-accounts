@@ -124,7 +124,7 @@ function desk(req) {
     if (slot) cache.remove(slot);
     return { ok: true };
   }
-  const email = slot ? cache.get(slot) : verify(req.token);
+  const email = slot ? cache.get(slot) : req.device ? deviceEmail(req.device) : verify(req.token);
   if (!email) return { error: 'auth' };
   const role = roleOf(email);
   if (!role) return req.op === 'open' ? { email: email, role: 'guest', asked: requests().some((r) => r.email === email) } : { error: 'Not allowed' };

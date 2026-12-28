@@ -202,7 +202,9 @@ function render(){
   $('who').classList.toggle('preview',!!viewAs);
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
-  $('nav').innerHTML=(limited()?`<a href="#home" class="on">Dashboard</a><a href="${HOME}">Association website</a>`:MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join(''))+'<button id="out">Sign out</button>';
+  // The audit app sits beside the dashboard for everyone the admin has accepted.
+  const desk=isGuest?'':'<a href="audit/" data-desk>Coop Audit Desk</a>';
+  $('nav').innerHTML=(limited()?`<a href="#home" class="on">Dashboard</a>${desk}<a href="${HOME}">Association website</a>`:MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)+(k==='home'?desk:'')).join(''))+'<button id="out">Sign out</button>';
   if((v==='daybook')!==onBook){const keepRange={from:ui.from,to:ui.to};Object.assign(ui,otherRange);otherRange=keepRange;onBook=!onBook}
   $('main').innerHTML=V[v]();
 }
@@ -566,6 +568,7 @@ const reload=()=>(loading||Promise.resolve()).catch(()=>{}).then(load);
 const logIn=()=>api('login').then(j=>sessionStorage.setItem('sid',j.sid||'')).catch(()=>{});
 const HOME='https://connectcoops.sivapnlr80.workers.dev/';
 function logout(expired){
+  if(expired!==true) sessionStorage.removeItem('desk');
   const sid=sessionStorage.getItem('sid');
   if(sid) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'logout',sid}),keepalive:true}).catch(()=>{});
   sessionStorage.removeItem('sid');sessionStorage.removeItem('seen');localStorage.removeItem(SAVED);
@@ -586,6 +589,15 @@ function bump(){
   seen=now;sessionStorage.setItem('seen',now);
   clearTimeout(idle);idle=setTimeout(logout,IDLE);
 }
+// Opens the audit app with this sign-in, so that it does not ask again.
+document.addEventListener('click',async ev=>{
+  const a=ev.target.closest('[data-desk]');if(!a||ev.ctrlKey||ev.metaKey) return;
+  ev.preventDefault();
+  if(unsaved()&&!confirm('Leave this page? What you typed is not saved yet.')) return;
+  toast('Opening Coop Audit Desk…',true);
+  try{const j=await post('desk',{action:'desk',op:'open',...(device?{device}:{token})});if(j.session)sessionStorage.setItem('desk',j.session)}catch{}
+  location.href=a.href;
+});
 const boot=()=>load().catch(e=>{if(ready)return toast('Could not refresh: '+e.message+'. Showing saved data.',true);$('main').innerHTML=`<div class="card">${esc(e.message)} <button id="out">Sign out</button></div>`});
 // Google's sign-in script loads on its own so a slow answer does not hold up the app.
 const gsi=new Promise((ok,no)=>{if(window.google?.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.append(s)});
