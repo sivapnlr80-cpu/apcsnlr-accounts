@@ -82,15 +82,17 @@ function loadFor(email, role) {
     return out;
   }
   const admin = role === 'admin';
-  return { email: email, role: role, config: config, entries: readEntries(), diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [] };
+  const entries = readEntries();
+  // Admins also get the employees' summary, to see the page as an employee does.
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [] };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
-function yearSummary(config) {
+function yearSummary(config, entries) {
   if (config.enc) return null;
   const custom = config.heads || {};
   const years = {};
-  readEntries().forEach((e) => {
+  (entries || readEntries()).forEach((e) => {
     if (e.x || NOT_YEARLY.indexOf(e.h) >= 0) return;
     const type = custom[e.h] ? custom[e.h].t : INCOME.indexOf(e.h) >= 0 ? 'income' : 'expense';
     if (type !== 'income' && type !== 'expense') return;

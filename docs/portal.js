@@ -33,7 +33,7 @@ function guestPage(){
   <label>Full name<input id="rq_name" maxlength="80" autocomplete="name" required></label>
   <label>Designation<input id="rq_cadre" maxlength="80" autocomplete="organization-title" placeholder="e.g. Senior Inspector" required></label>
   <label>Office<input id="rq_office" maxlength="80" list="rq_list" required></label><datalist id="rq_list">${offices}</datalist>
-  <button class="pri">Send request</button></form>`;
+  <button class="pri" ${viewAs?'disabled':''}>Send request</button></form>`;
   return `<div class="portal">${title('Welcome','District Unit, SPSR Nellore')}<div class="split even">${form}${noticeCard()}</div></div>`;
 }
 

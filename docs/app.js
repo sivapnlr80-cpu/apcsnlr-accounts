@@ -15,7 +15,13 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],requests=[],summary=null,asked=false;
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],requests=[],summary=null,asked=false,role='',viewAs='';
+const ROLE={admin:'Administrator',editor:'Editor',viewer:'EC member',employee:'Employee',guest:'Guest'};
+// An admin can look at the pages as another role does; nothing can be saved meanwhile.
+function setRole(){
+  const r=role==='admin'&&viewAs||role;
+  canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';
+}
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
 const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
@@ -190,7 +196,8 @@ heads(){
 let otherRange={from:today,to:today},onBook=false;
 function render(){
   if(!ready) return;
-  $('who').textContent=`Signed in as ${me} · ${isAdmin?'Administrator':canWrite?'Editor':isEmp?'Employee':isGuest?'Guest':'EC member'}`;
+  $('who').innerHTML=`Signed in as ${esc(me)} · ${ROLE[role]||''}${role==='admin'?` <label>View as <select id="viewas">${['admin','viewer','employee','guest'].map(r=>`<option value="${r}" ${r===(viewAs||'admin')?'selected':''}>${ROLE[r]}</option>`).join('')}</select></label>`:''}`;
+  $('who').classList.toggle('preview',!!viewAs);
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
   $('nav').innerHTML=(limited()?`<a href="#home" class="on">Dashboard</a><a href="${HOME}">Association website</a>`:MENU.map(k=>k==='reports'?`<details><summary class="${REPORTS.includes(v)?'on':''}">Reports ▾</summary><div>${REPORTS.map(link).join('')}</div></details>`:link(k)).join(''))+'<button id="out">Sign out</button>';
@@ -368,6 +375,7 @@ document.addEventListener('change',async ev=>{
     }
     else if(t.id==='otherh'){if(t.value){keep();ui.draft.h=t.value;t.blur();render()}}
     else if(t.id==='d'&&view()==='add'){keep();render()}
+    else if(t.id==='viewas'){viewAs=t.value==='admin'?'':t.value;setRole();ui.edit=null;location.hash='home';render();scrollTo(0,0);$('viewas').focus()}
     else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
     else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});clean(t);toast('Saved')}
     else if(t.id==='lock'){await setCfg({lock:t.value});clean(t);toast(t.value?'Locked':'Unlocked')}
@@ -504,7 +512,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;users=j.users||[];logins=j.logins||[];canWrite=j.role==='admin'||j.role==='editor';isGuest=j.role==='guest';isEmp=j.role==='employee';requests=j.requests||[];summary=j.summary||null;asked=!!j.request;isAdmin=j.role==='admin';
+  me=j.email;users=j.users||[];logins=j.logins||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
@@ -575,7 +583,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   const init=()=>google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn();boot()}});
   if(token){if(seen&&Date.now()-seen>=IDLE)return logout();seen=0;bump();boot();gsi.then(init).catch(()=>{})}
-  else{$('main').innerHTML=`<div class="card">${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div></div>`;gsi.then(()=>{init();if($('gbtn'))google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}).catch(()=>{if($('gbtn'))$('gbtn').textContent='Google sign-in did not load. Check the network and reload.'})}
+  else{$('main').innerHTML=`<div class="portal">${title('Association accounts','District Unit, SPSR Nellore')}<div class="split even"><section class="card"><h3>Members and employees</h3>${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div><ul class="who-sees"><li><b>EC members:</b> all accounts and reports</li><li><b>Employees:</b> yearly income and expenses, news and events</li></ul></section><section class="card"><h3>Guests</h3><p>News, events and details of the association are open to everyone, without sign-in.</p><p><a class="btn" href="${HOME}">Go to the association website</a></p><p class="mu">Working in the Cooperation Department? Sign in once and send a request for employee access.</p></section></div></div>`;gsi.then(()=>{init();if($('gbtn'))google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}).catch(()=>{if($('gbtn'))$('gbtn').textContent='Google sign-in did not load. Check the network and reload.'})}
   setInterval(()=>{if((ready||stale)&&!document.hidden)load().catch(()=>{})},60000);
 });
 for(const n of ['click','keydown','touchstart','input','mousemove','scroll']) document.addEventListener(n,bump,{passive:true,capture:true});
