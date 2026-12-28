@@ -14,8 +14,10 @@ async function post(body) {
 }
 // A call made with the session. If it has expired, the person signs in again and the call is repeated.
 async function api(body) {
-  for (;;) { const s = session; try { return await post({ ...body, session: s }); } catch (e) { if (e.code !== 'auth') throw e; if (s === session) await again(); } }
+  for (;;) { const s = session; try { return await post({ ...body, session: s }); } catch (e) { if (e.message === 'Not allowed') return removed(); if (e.code !== 'auth') throw e; if (s === session) await again(); } }
 }
+// Removed from the users in Association Accounts: back to the first page, as a guest.
+function removed() { keep.set('desk', ''); me = ''; queue.clear(); location.reload(); return new Promise(() => {}); }
 function again() {
   if (renew) return renew.p; let done; const p = new Promise(ok => done = ok); renew = { p, done };
   $('again').oncancel = e => e.preventDefault(); $('again').showModal(); button('gagain'); return p;
