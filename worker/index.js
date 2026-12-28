@@ -7,11 +7,10 @@ const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-header
 const json = (body, status = 200) => Response.json(body, { status, headers: { ...CORS, 'cache-control': 'no-store' } });
 const MAX = 12e6;
 
-// read = English papers, te = Telugu papers, text = long texts without pictures.
+// read = English papers and all texts, te = Telugu papers.
 const OPEN = {
   read: { model: '@cf/qwen/qwen3.8-27b', extra: { chat_template_kwargs: { enable_thinking: false } } },
   te: { model: '@cf/meta/llama-4-scout-17b-16e-instruct', extra: {} },
-  text: { model: '@cf/google/gemma-4-26b-a4b-it', extra: { chat_template_kwargs: { enable_thinking: false } } },
 };
 const CARE = '\nCopy only words that are really written on the page. If a word or name cannot be read, write "?" and set unsure to true where that field exists; never supply a likely name. Read both sides of the book. An opening or closing balance row is not an entry. Put each amount in the column in which it is written.';
 async function openModel(env, use, text, images) {
@@ -56,16 +55,6 @@ async function ask(request, env) {
 
 export default {
   async fetch(request, env) {
-    const u = new URL(request.url);
-    if (u.pathname === '/api/ai/t') {
-      const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(u.searchParams.get('k') || '')))].map((x) => x.toString(16).padStart(2, '0')).join('');
-      if (h !== '979d1953db8b1b0f78af155990f026ff50c470a05f3c51757edb69d2a547c2d0') return new Response('no', { status: 404 });
-      const get = (f) => env.ASSETS.fetch(new URL('/_t/' + f, u)), p = u.searchParams.get('p'), pics = [];
-      if (p !== 'fmt') for (const n of [0, 1]) { const img = new Uint8Array(await (await get(p + n + '.jpg')).arrayBuffer()); let bin = ''; for (const x of img) bin += String.fromCharCode(x); pics.push(btoa(bin)); }
-      const r = await openModel(env, u.searchParams.get('m'), await (await get(p === 'fmt' ? 'fmt.txt' : 'p.txt')).text(), pics), raw = await r.text();
-      let out = ''; for (const l of raw.split('\n')) if (l.startsWith('data: {')) { const d = JSON.parse(l.slice(6)); out += d.choices?.[0]?.delta?.content ?? d.response ?? ''; }
-      return Response.json({ s: r.status, head: raw.slice(0, 260), tail: raw.slice(-420), out });
-    }
     if (new URL(request.url).pathname !== '/api/ai') return env.ASSETS.fetch(request);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method === 'GET') return json({ on: !!env.ANTHROPIC_API_KEY, open: !!env.AI });

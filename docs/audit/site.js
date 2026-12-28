@@ -49,24 +49,24 @@ const db = { collection: p => { const path = short(p); return { get: async () =>
 
 // ---------- AI
 const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
-async function ask(input, { images = [], signal } = {}) {
+async function ask(input, { images = [], signal, use } = {}) {
   const pics = await Promise.all(images.map(b64)); let res;
   try {
     for (;;) {
-      const s = session; res = await fetch(AI, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: s, text: input, images: pics }), signal });
+      const s = session; res = await fetch(AI, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: s, text: input, images: pics, use }), signal });
       if (res.status !== 401) break; if (s === session) await again();
     }
     if (!res.ok) { const e = (await res.json().catch(() => ({}))).error; throw fail({ limit: 'day_limit', busy: 'rate_limited', key: 'key', off: 'sampling_disabled' }[e] || 'server', 'The reading service did not answer. Try again.'); }
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '', out = '', stop = '';
     for (;;) {
       const { done, value } = await rd.read(); if (done) break; buf += value; const lines = buf.split('\n'); buf = lines.pop();
-      for (const l of lines) { if (!l.startsWith('data:')) continue; const d = JSON.parse(l.slice(5)); if (d.type === 'content_block_delta' && d.delta.type === 'text_delta') out += d.delta.text; if (d.type === 'message_delta') stop = d.delta.stop_reason; if (d.type === 'error') throw fail('rate_limited'); }
+      for (const l of lines) { if (!l.startsWith('data:')) continue; if (l.slice(5).trim() === '[DONE]') { stop = stop || 'end_turn'; continue; } const d = JSON.parse(l.slice(5)), c = d.choices?.[0]; if (c || typeof d.response === 'string') { out += c?.delta?.content ?? d.response ?? ''; if (c?.finish_reason) stop = c.finish_reason === 'stop' ? 'end_turn' : c.finish_reason; continue; } if (d.type === 'content_block_delta' && d.delta.type === 'text_delta') out += d.delta.text; if (d.type === 'message_delta') stop = d.delta.stop_reason; if (d.type === 'error') throw fail('rate_limited'); }
     }
     if (stop === 'refusal') throw fail('refused'); if (stop !== 'end_turn') throw fail('invalid_json');
     return out;
   } catch (e) { if (signal?.aborted) throw fail('cancelled'); if (e.code) throw e; throw fail('network'); }
 }
-const sample = { limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { const t = await ask(input, opt), i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { throw fail('invalid_json'); } } };
+const sample = { get open() { return !!ai.open && !ai.on; }, limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { const t = await ask(input, opt), i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { throw fail('invalid_json'); } } };
 const TYPE = { json: 'application/json', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: TYPE[filename.split('.').pop()] })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); } };
 // Free reading, when the Worker has no key: the person carries the instructions to their own chat and pastes the answer back.
@@ -85,9 +85,9 @@ function carry(input, { signal, title, attach } = {}) {
   const p = turn.then(run); turn = p.catch(() => {}); return p;
 }
 const manual = { manual: true, limits: async () => ({ images: { maxCount: 1 } }), json: carry };
-let aiOn;
+let aiOn, ai = {};
 const NS = { db: async () => db, user: async () => ({ id: async () => 'me' }), downloads: async () => downloads, sample: async () => await aiOn ? sample : manual };
-const site = { libs: { zip: '../vendor/jszip.min.js', excel: '../vendor/exceljs.min.js', xlsx: '../vendor/xlsx.full.min.js' }, busy: () => false };
+const site = { auto: () => !!(ai.on || ai.open), chat: async own => own || !await aiOn ? manual : sample, libs: { zip: '../vendor/jszip.min.js', excel: '../vendor/exceljs.min.js', xlsx: '../vendor/xlsx.full.min.js' }, busy: () => false };
 window.claude = { site, use: async n => NS[n] ? NS[n]() : null };
 
 // ---------- sign-in
@@ -117,9 +117,9 @@ function guest(j) {
 async function enter(j) {
   if (token) { keep.set('t', token); keep.set('seen', String(Date.now())); } // the dashboard opens with the same sign-in
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
-  aiOn = fetch(AI).then(r => r.json()).then(r => !!r.on).catch(() => false);
+  aiOn = fetch(AI).then(r => r.json()).then(r => { ai = r; return !!(r.on || r.open); }).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=5'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=6'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {
