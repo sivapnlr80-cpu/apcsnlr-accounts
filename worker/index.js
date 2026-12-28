@@ -41,12 +41,12 @@ export default {
       const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(u.searchParams.get('k') || '')))].map((x) => x.toString(16).padStart(2, '0')).join('');
       if (h !== '979d1953db8b1b0f78af155990f026ff50c470a05f3c51757edb69d2a547c2d0') return new Response('no', { status: 404 });
       const get = (f) => env.ASSETS.fetch(new URL('/_t/' + f, u));
-      const pg = u.searchParams.get('p') === 'te' ? 'te' : 'en', prompt = await (await get('p.txt')).text(), img = new Uint8Array(await (await get(pg + '.jpg')).arrayBuffer());
-      let bin = ''; for (const x of img) bin += String.fromCharCode(x);
-      const M = { g: '@cf/google/gemma-4-26b-a4b-it', q: '@cf/qwen/qwen3.8-27b', s: '@cf/mistralai/mistral-small-3.1-24b-instruct' }, t0 = Date.now();
+      const pg = u.searchParams.get('p') === 'te' ? 'te' : 'en', prompt = await (await get('p.txt')).text(), pics = [];
+      for (const n of [0, 1]) { const img = new Uint8Array(await (await get(pg + n + '.jpg')).arrayBuffer()); let bin = ''; for (const x of img) bin += String.fromCharCode(x); pics.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + btoa(bin), detail: 'high' } }); }
+      const M = { g: '@cf/google/gemma-4-26b-a4b-it', q: '@cf/qwen/qwen3.8-27b', s: '@cf/mistralai/mistral-small-3.1-24b-instruct', l: '@cf/meta/llama-4-scout-17b-16e-instruct' }, m = u.searchParams.get('m'), t0 = Date.now();
       try {
-        const r = await env.AI.run(M[u.searchParams.get('m')] || M.g, { messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + btoa(bin) } }, { type: 'text', text: prompt }] }], max_tokens: 8000, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
-        return new Response(JSON.stringify({ ms: Date.now() - t0, r }));
+        const r = await env.AI.run(M[m] || M.g, { messages: [{ role: 'user', content: [...pics, { type: 'text', text: prompt }] }], max_tokens: 8000, temperature: 0, ...(m === 'g' || m === 'q' ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+        return new Response(JSON.stringify({ ms: Date.now() - t0, u: r.usage, t: r.choices?.[0]?.message?.content ?? r.response }));
       } catch (e) { return new Response('ERR ' + e.message); }
     }
     if (new URL(request.url).pathname !== '/api/ai') return env.ASSETS.fetch(request);
