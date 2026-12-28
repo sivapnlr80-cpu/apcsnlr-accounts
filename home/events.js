@@ -55,7 +55,10 @@
     empty.hidden = items.length > 0;
     more.hidden = all || items.length <= FIRST;
     latest.hidden = !items.length;
-    if (items.length) latest.lastElementChild.textContent = items[0].t;
+    if (items.length) {
+      const { d, t } = items[0];
+      latest.lastElementChild.textContent = d ? `${new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · ${t}` : t;
+    }
     loadPictures(shown);
   }
   more.addEventListener('click', () => { all = true; draw(); });
