@@ -69,8 +69,24 @@ async function ask(input, { images = [], signal } = {}) {
 const sample = { limits: async () => ({ images: { maxCount: 2 } }), json: async (input, opt) => { const t = await ask(input, opt), i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); try { return JSON.parse(t.slice(i, j + 1)); } catch { throw fail('invalid_json'); } } };
 const TYPE = { json: 'application/json', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 const downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: TYPE[filename.split('.').pop()] })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); } };
+// Free reading, when the Worker has no key: the person carries the instructions to their own chat and pastes the answer back.
+let turn = Promise.resolve();
+function parse(t) { t = t.replace(/^\s*```\w*\s*$/gm, '').replace(/\u00a0/g, ' '); const i = t.search(/[{[]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); if (i < 0) return null; for (const s of [t.slice(i, j + 1), t.slice(i, j + 1).replace(/[\u201c\u201d]/g, '"')]) try { const o = JSON.parse(s); if (o && typeof o === 'object' && !Array.isArray(o)) return o; } catch { } return null; }
+function carry(input, { signal, title, attach } = {}) {
+  const run = () => new Promise((ok, no) => {
+    if (signal?.aborted) return no(fail('cancelled'));
+    const d = $('carry'), box = $('cans'), msg = $('cmsg'), copy = $('ccopy');
+    $('ctitle').textContent = title || 'Free reading'; $('cattach').textContent = attach || ''; $('cattach').hidden = !attach; box.value = ''; msg.textContent = ''; copy.textContent = 'Copy instructions'; $('cman').hidden = true;
+    const end = (f, x) => { signal?.removeEventListener('abort', stop); d.oncancel = null; if (d.open) d.close(); f(x); }, stop = () => end(no, fail('cancelled'));
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(input); copy.textContent = 'Copied'; } catch { $('cman').hidden = false; $('cman').value = input; $('cman').select(); msg.textContent = 'Copy the selected text yourself.'; } };
+    $('cuse').onclick = () => { const o = parse(box.value); if (o) return end(ok, o); msg.textContent = box.value.trim() ? 'This answer is not complete. Copy the whole code block again. If the chat stopped midway, ask it to continue and paste the rest below what is here.' : 'Paste the answer first.'; };
+    $('cstop').onclick = stop; d.oncancel = e => { e.preventDefault(); stop(); }; signal?.addEventListener('abort', stop); d.showModal(); copy.focus();
+  });
+  const p = turn.then(run); turn = p.catch(() => {}); return p;
+}
+const manual = { manual: true, limits: async () => ({ images: { maxCount: 1 } }), json: carry };
 let aiOn;
-const NS = { db: async () => db, user: async () => ({ id: async () => 'me' }), downloads: async () => downloads, sample: async () => await aiOn ? sample : null };
+const NS = { db: async () => db, user: async () => ({ id: async () => 'me' }), downloads: async () => downloads, sample: async () => await aiOn ? sample : manual };
 const site = { libs: { zip: '../vendor/jszip.min.js', excel: '../vendor/exceljs.min.js', xlsx: '../vendor/xlsx.full.min.js' }, busy: () => false };
 window.claude = { site, use: async n => NS[n] ? NS[n]() : null };
 
@@ -103,7 +119,7 @@ async function enter(j) {
   me = j.email; first = j.docs; session = j.session; keep.set('desk', session); seen = Date.now();
   aiOn = fetch(AI).then(r => r.json()).then(r => !!r.on).catch(() => false);
   $('home').hidden = true; $('app').hidden = false; scrollTo(0, 0);
-  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=4'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
+  try { for (const f of ['engine.js', 'format.js', 'app.js']) await load(f + '?v=5'); } catch { $('app').textContent = 'The app did not load. Check the network and reload the page.'; return; }
   const a = $('acct'); a.innerHTML = '<span id="saved" role="status"></span><a href="../">Dashboard</a><span class="who"></span><button type="button">Sign out</button>'; a.querySelector('.who').textContent = `${me}, ${ROLE[j.role] || j.role}`; a.querySelector('button').onclick = () => out();
 }
 async function out() {

@@ -13,3 +13,4 @@ dialog{max-width:440px;border:0;border-radius:20px;padding:26px;background:var(-
 @media(max-width:700px){.top img{width:60px}#acct{order:1}#bar h1{order:0}#bar .soc{order:2}#acct .who{display:none}}
 #acct a{color:inherit;font-weight:650}
 #saved:empty{display:none}@media(max-width:700px){#acct{gap:10px}#acct #saved:not([data-bad]){display:none}#acct button{padding:4px 10px}#bar h1{gap:7px;font-size:17px}#bar .wrap{column-gap:8px}}
+#carry{max-width:560px;width:calc(100% - 24px)}#carry h2{font-size:22px;overflow-wrap:anywhere}#carry ol{margin:14px 0 0;padding-left:22px}#carry li{margin-bottom:18px}#carry li p{margin:0 0 10px}#cattach{overflow-wrap:anywhere}#carry textarea{width:100%;height:120px;font-size:15px;margin-top:8px}#carry a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1.5px solid #0d47a1;border-radius:12px;color:#0d47a1;font-weight:650;text-decoration:none}#cmsg{min-height:1.4em;margin:0 0 10px}

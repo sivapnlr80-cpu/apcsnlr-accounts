@@ -10,7 +10,7 @@
 <title>Coop Audit Desk</title>
 <meta name="description" content="Prepares the yearly audit of a cooperative society from its cash book, bank statements and last year's report.">
 <link rel="stylesheet" href="app.css?v=4">
-<link rel="stylesheet" href="site.css?v=4">
+<link rel="stylesheet" href="site.css?v=5">
 </head>
 <body>
 <div id="home">
@@ -38,7 +38,8 @@
 </div>
 <div id="app" hidden></div>
 <dialog id="again"><h2>Sign in again</h2><p>Your sign-in has expired. Nothing you entered is lost; sign in with the same account to continue.</p><div id="gagain"></div><p id="amsg" class="bad" role="status"></p></dialog>
+<dialog id="carry"><h2 id="ctitle"></h2><ol><li><p>Copy the instructions.</p><button type="button" class="go" id="ccopy">Copy instructions</button><textarea id="cman" readonly hidden aria-label="Instructions"></textarea></li><li><p>Open your chat, paste them and send. <b id="cattach"></b></p><div class="row"><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude</a><a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Open Gemini</a></div></li><li><label for="cans">Copy the whole answer and paste it here</label><textarea id="cans" spellcheck="false" autocomplete="off"></textarea></li></ol><p id="cmsg" class="bad" role="status"></p><div class="row"><button type="button" class="go" id="cuse">Use this answer</button><button type="button" id="cstop">Stop</button></div></dialog>
 <script src="../config.js"></script>
-<script src="site.js?v=7"></script>
+<script src="site.js?v=8"></script>
 </body>
 </html>
