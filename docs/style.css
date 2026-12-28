@@ -156,4 +156,6 @@ table.cost{width:auto;min-width:320px;margin:10px 0 0 auto}.regview .sign{displa
 .who-sees{margin:16px 0 0;padding-left:20px}.who-sees li{margin-bottom:6px}
 .evrow{flex-wrap:wrap}.tgto{display:flex;align-items:center;gap:8px}.tgto input{width:auto}
 .evrow>div{flex:1 1 220px}
-#meetf textarea{min-height:90px}.meet{overflow-wrap:anywhere}.meet h4{margin:10px 0 4px}.meet ol{margin:0;padding-left:22px}.lines{white-space:pre-wrap}
+.subj{display:grid;grid-template-columns:1fr 1.5fr auto;gap:8px;align-items:start;padding:10px 0;border-top:1px solid var(--ln)}.subj textarea{min-height:76px}.subj>button{margin-top:22px}.meet{overflow-wrap:anywhere}.meet td{vertical-align:top;white-space:normal}.lines{white-space:pre-wrap}
+@media(max-width:700px){.subj{grid-template-columns:1fr}.subj>button{margin:0;justify-self:end}}
+.meet table{width:100%;table-layout:fixed}.meet th:first-child{width:2.6em}.meet th,.meet td{white-space:normal;text-align:left;overflow-wrap:anywhere}

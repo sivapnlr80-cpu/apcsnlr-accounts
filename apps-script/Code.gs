@@ -191,9 +191,12 @@ function saveMeeting(req, email) {
     audit(email, 'meeting', 'deleted ' + id);
     return;
   }
-  const text = (k, max) => String(m[k] || '').trim().slice(0, max);
-  const data = { id: id, d: text('d', 10), t: text('t', 120), agenda: text('agenda', 5000), minutes: text('minutes', 20000), resolutions: text('resolutions', 8000) };
-  if (!/^\d{4}-\d\d-\d\d$/.test(data.d) || !data.t) throw new Error('Enter the date and name');
+  const items = (Array.isArray(m.items) ? m.items : []).slice(0, 100)
+    .map((x) => ({ s: String(x.s || '').trim().slice(0, 300), r: String(x.r || '').trim().slice(0, 2000) }))
+    .filter((x) => x.s);
+  const data = { id: id, d: String(m.d || ''), t: String(m.t || '').trim().slice(0, 120), items: items };
+  if (JSON.stringify(data).length > 45000) throw new Error('This meeting is too long to save');
+  if (!/^\d{4}-\d\d-\d\d$/.test(data.d) || !data.t || !items.length) throw new Error('Enter the date, name and a subject');
   const row = [safe(id), JSON.stringify(data), safe(email), new Date()];
   if (i < 0) sh.appendRow(row);
   else sh.getRange(i + 1, 1, 1, 4).setValues([row]);
