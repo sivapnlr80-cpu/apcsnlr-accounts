@@ -245,6 +245,7 @@ function deskCount(email, role) {
 
 // Told by the worker after each request: the credits it used, or that Cloudflare's free credits are finished.
 function deskUsed(email, req) {
+  if (req.gem) return geminiUsed(req);
   const use = deskUse();
   if (req.full) use.full = Date.now();
   else {
@@ -260,9 +261,35 @@ function deskUsed(email, req) {
   return { ok: true };
 }
 
+// The Gemini backup, for each model. Google's day starts at midnight in California.
+// lim = the daily limit of a model, known once Google has refused a request because of it.
+function geminiUse() {
+  const day = Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+  const use = JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_GEM') || '{}');
+  return use.day === day ? use : { day: day, m: {}, lim: use.lim || {} };
+}
+
+function geminiUsed(req) {
+  const model = String(req.gem);
+  if (!/^[a-z0-9.-]{1,60}$/.test(model)) return { error: 'Bad request' };
+  const use = geminiUse();
+  if (!use.m[model] && Object.keys(use.m).length >= 6) return { ok: true };
+  const m = use.m[model] = use.m[model] || { n: 0, tok: 0 };
+  if (req.full) {
+    m.full = Date.now();
+    const lim = Math.round(Number(req.limit) || 0);
+    if (lim > 0 && lim < 1e6) use.lim[model] = lim;
+  } else {
+    m.n++;
+    m.tok += Math.min(2e6, Math.max(0, Math.round(Number(req.tok) || 0)));
+  }
+  PropertiesService.getScriptProperties().setProperty('DESK_GEM', JSON.stringify(use));
+  return { ok: true };
+}
+
 function aiUse() {
   const use = withLock(deskUse);
-  return { ai: { free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
+  return { ai: { gem: geminiUse(), free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
 }
 
 // The bot's token stays in Script Properties and is never sent to the page.

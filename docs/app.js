@@ -200,9 +200,19 @@ let aiUse=null,aiBusy=false;
 async function loadAi(){
   if(aiBusy) return;
   aiBusy=true;
-  try{aiUse=(await api('aiuse')).ai}catch(e){aiUse={error:e.message}}
+  try{
+    const [u,s]=await Promise.all([api('aiuse'),fetch('https://connectcoops.sivapnlr80.workers.dev/api/ai').then(r=>r.json()).catch(()=>null)]);
+    aiUse={...u.ai,backup:s?!!s.backup:null};
+  }catch(e){aiUse={error:e.message}}
   aiBusy=false;
   if(view()==='heads'&&ui.sec==='ai') render();
+}
+function geminiCard(){
+  const g=aiUse.gem||{m:{},lim:{}},int=n=>Math.round(n).toLocaleString('en-IN'),names=[...new Set([...Object.keys(g.m),...Object.keys(g.lim)])];
+  const rows=names.map(k=>{const m=g.m[k]||{n:0,tok:0},l=g.lim[k];return [esc(k),int(m.n),int(m.tok),l?int(l):'Not known yet',m.full?'0, finished':l?int(Math.max(0,l-m.n)):'Not known yet']});
+  const state=aiUse.backup===null?'<p class="out">Could not check whether the key is set.</p>':aiUse.backup?'<p><b>On.</b> It reads when the Cloudflare credits are finished.</p>':'<p class="out">Off. Add the secret GEMINI_API_KEY in Cloudflare to switch it on.</p>';
+  return `<div class="card"><h3>Gemini backup, today</h3>${state}${rows.length?table(['Model','Requests','Tokens','Daily limit','Balance'],rows,[1,2,3,4]):'<p class="mu">Not used today.</p>'}
+  <p class="mu">Google does not tell the app the balance. The daily limit shows here after it is reached once; until then see <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener">your limits in Google AI Studio</a>. Only requests made through this app are counted. Google's day starts at 1:30 pm in India (12:30 pm in summer).</p></div>`;
 }
 function aiPane(){
   const again='<button type="button" data-act="aiuse">Refresh</button>';
@@ -215,6 +225,7 @@ function aiPane(){
   <div class="card"><h3>Today</h3><div class="meter" role="img" aria-label="${int(free-left)} of ${int(free)} credits used"><i style="width:${Math.min(100,(free-left)/free*100)}%"></i></div>
   ${d.full?'<p class="out">Cloudflare says today\'s free credits are finished.</p>':''}${missed>0&&!d.full?`<p class="out">${missed} request${missed===1?' has':'s have'} no credit count, so the real balance may be lower.</p>`:''}
   <p class="mu">Credits start again at 5:30 am. On Cloudflare's Free plan nothing is charged; when they finish, the Gemini backup reads if its key is set in Cloudflare; otherwise reading stops. This is the app's own count${d.est?`, partly estimated (${d.est} request${d.est===1?'':'s'})`:''}; the exact figure is in Cloudflare, under Workers AI. An employee can make ${each} requests a day; admins have no such limit.</p>${again}</div>
+  ${geminiCard()}
   <div class="card"><h3>By person, today</h3>${Object.keys(d.by).length?table(['Email','Requests','Credits'],Object.entries(d.by).sort((a,b)=>b[1]-a[1]).map(([e,k])=>[esc(e),k,int(d.nby?.[e]||0)]),[1,2]):'<p class="mu">No readings today.</p>'}</div>
   <div class="card"><h3>Earlier days</h3>${log.length?table(['Date','Requests','Credits'],[...log].reverse().map(r=>[dmy(r[0]),r[1],r[3]?int(r[2]):'Not counted']),[1,2]):'<p class="mu">The daily history starts tomorrow.</p>'}</div>`;
 }

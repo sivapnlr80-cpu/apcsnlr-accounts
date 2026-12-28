@@ -17,12 +17,11 @@ const OPEN = {
 const CARE = '\nCopy only words that are really written on the page. If a word or name cannot be read, write "?" and set unsure to true where that field exists; never supply a likely name. Read both sides of the book. An opening or closing balance row is not an entry. Put each amount in the column in which it is written.';
 const tell = (session, body) => fetch(API, { method: 'POST', body: JSON.stringify({ action: 'desk', op: 'used', session, ...body }) }).then((r) => r.text()).catch(() => {});
 // Passes the answer on unchanged and, at its end, tells the backend how many credits it used.
-function metered(src, ctx, session, rate, guessIn) {
+function metered(src, ctx, session, count) {
   const rd = src.getReader(), td = new TextDecoder();
   let buf = '', out = 0, usage = null, over;
   ctx.waitUntil(new Promise((ok) => { over = ok; }).then(() => {
-    const est = !usage, i = est ? guessIn : usage.prompt_tokens, o = est ? out / 3 : usage.completion_tokens;
-    return tell(session, { n: Math.max(1, Math.round((i * rate[0] + o * rate[1]) / 1e6)), est });
+    return tell(session, count(usage, out));
   }));
   const look = (l) => {
     if (!l.startsWith('data:')) return;
@@ -46,20 +45,22 @@ function metered(src, ctx, session, rate, guessIn) {
   });
 }
 // Free models of GEMINI_MODEL in turn: each has its own daily limit. Null when none of them answers.
-async function gemini(env, messages, retry) {
+async function gemini(env, ctx, session, messages, retry) {
   let busy = false;
   for (const model of String(env.GEMINI_MODEL || '').split(',').map((m) => m.trim()).filter(Boolean)) {
     try {
       const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GEMINI_API_KEY },
-        body: JSON.stringify({ model, messages, stream: true, max_tokens: 32000, reasoning_effort: 'low', temperature: retry ? 0.4 : 0 }),
+        body: JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, max_tokens: 32000, reasoning_effort: 'low', temperature: retry ? 0.4 : 0 }),
       });
-      if (res.ok) return new Response(res.body, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-reader': 'Gemini' } });
-      const why = (await res.text()).slice(0, 600);
-      console.log('Gemini error', model, res.status, why);
+      if (res.ok) return new Response(metered(res.body, ctx, session, (u) => ({ gem: model, tok: u?.total_tokens || 0 })), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-reader': 'Gemini' } });
+      const why = (await res.text()).slice(0, 4000);
+      console.log('Gemini error', model, res.status, why.slice(0, 300));
       if (res.status === 401 || res.status === 403 || /api key/i.test(why)) return json({ error: 'key' }, 502);
-      if (res.status >= 500) busy = true;
+      // Google names the limit that was hit: the day's, or only the minute's.
+      if (res.status === 429 && /PerDay/i.test(why)) ctx.waitUntil(tell(session, { gem: model, full: true, limit: Number(/PerDay[\s\S]*?"quotaValue":\s*"?(\d+)/.exec(why)?.[1]) || 0 }));
+      else if (res.status === 429 || res.status >= 500) busy = true;
     } catch (e) { console.log('Gemini error', model, String(e.message).slice(0, 200)); busy = true; }
   }
   return busy ? json({ error: 'busy' }, 502) : null;
@@ -71,12 +72,12 @@ async function openModel(env, ctx, session, { use, text, max, retry }, images) {
   const messages = [{ role: 'user', content: images.length ? [...images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } })), { type: 'text', text: text + CARE }] : text }];
   try {
     const out = await env.AI.run(model, { messages, max_tokens: Math.min(16000, Math.max(1000, Number(max) || 16000)), temperature: retry === true ? 0.4 : 0, stream: true, ...extra });
-    return new Response(metered(out, ctx, session, rate, (text.length + CARE.length) / 4 + images.length * 2000), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    return new Response(metered(out, ctx, session, (u, chars) => { const i = u ? u.prompt_tokens : (text.length + CARE.length) / 4 + images.length * 2000, o = u ? u.completion_tokens : chars / 3; return { n: Math.max(1, Math.round((i * rate[0] + o * rate[1]) / 1e6)), est: !u }; }), { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   } catch (e) {
     console.log('Open model error', model, String(e.message).slice(0, 300));
     if (!/4006|daily free allocation|neurons/i.test(e.message)) return json({ error: 'busy' }, 502);
     ctx.waitUntil(tell(session, { full: true }));
-    return (env.GEMINI_API_KEY && await gemini(env, messages, retry === true)) || json({ error: 'limit' }, 429);
+    return (env.GEMINI_API_KEY && await gemini(env, ctx, session, messages, retry === true)) || json({ error: 'limit' }, 429);
   }
 }
 

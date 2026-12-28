@@ -275,13 +275,16 @@ const iso = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? d : '';
 const BAL = /^\W*(by|to)?\s*(opening|closing|initial)\s+(cash\s+)?balance/i;
 // Lines numbered 1, 2, 3 under one heading all belong to that head, even if the reader took the payee for the head.
 const NOHEAD = /^\W*(receipts?|payments?|cash|bank|total|cash book|bank ?\/ ?adj\w*)\W*$/i;
+const ACCOUNT = /charges?\b|expen[sc]|a\/c|salar|wages|stationer|printing|\brent\b|\btax|interest|income|allowance|\bloan|advance|deposit|\bfees?\b|maint|postage|travel/i;
 function underHeading(list) {
   const last = {};
   return list.map(e => {
     if (!e || typeof e !== 'object') return e;
     const { sl, heading, ...x } = e, n = parseInt(sl) || 0, was = last[x.side], own = String(x.head || '').trim();
     let h = String(heading || '').trim(); if (NOHEAD.test(h) || BAL.test(h)) h = '';
-    if (n > 1 && was && was.n === n - 1) { if (h && E.norm(h) !== E.norm(was.head)) x.unsure = true; h = was.head; }
+    // The numbers can run on under a new heading: then the reader gives an account name as heading, and the payee apart from it.
+    const fresh = h && ACCOUNT.test(h) && String(x.part || (E.norm(own) !== E.norm(h) ? own : '')).trim();
+    if (n > 1 && was && was.n === n - 1 && !fresh) { if (h && E.norm(h) !== E.norm(was.head)) x.unsure = true; h = was.head; }
     if (h && !BAL.test(own) && E.norm(h) !== E.norm(own)) { const part = String(x.part || '').trim(); x.part = own && !E.norm(part).includes(E.norm(own)) ? [own, part].filter(Boolean).join(', ') : part; x.head = h; }
     last[x.side] = { n, head: String(x.head || '').trim() };
     return x;
