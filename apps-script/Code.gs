@@ -30,6 +30,7 @@ function doPost(ev) {
     // Public: the home page shows these to visitors who are not signed in.
     if (req.action === 'events') return reply({ events: getConfig().events || [] });
     if (req.action === 'image') return reply({ data: readMedia(req.id) });
+    if (req.action === 'desk') return reply(desk(req));
     const email = req.device ? deviceEmail(req.device) : verify(req.token);
     const role = email && (roleOf(email) || 'guest');
     if (!email) return reply({ error: 'auth' });
@@ -107,6 +108,124 @@ function yearSummary(config, entries) {
     side[h] = Math.round(((side[h] || 0) + ((e.s === 'R') === (type === 'income') ? v : -v)) * 100) / 100;
   });
   return years;
+}
+
+// ---------- Coop Audit Desk (docs/audit): each approved person's own audits, one document a row.
+const DESK_CELLS = 6;
+const DESK_CELL = 45000;
+const DESK_ROWS = 3000; // documents one person may keep
+const DESK_AI_EACH = 200; // AI requests a day for one person
+const DESK_AI_ALL = 600; // and for everyone together
+
+function desk(req) {
+  const cache = CacheService.getScriptCache();
+  const slot = req.session ? 'dk_' + sha(String(req.session)) : '';
+  if (req.op === 'close') {
+    if (slot) cache.remove(slot);
+    return { ok: true };
+  }
+  const email = slot ? cache.get(slot) : verify(req.token);
+  if (!email) return { error: 'auth' };
+  const role = roleOf(email);
+  if (!role) return req.op === 'open' ? { email: email, role: 'guest', asked: requests().some((r) => r.email === email) } : { error: 'Not allowed' };
+  // A Google sign-in lasts an hour; this session lasts six hours from the last use.
+  if (slot) cache.put(slot, email, 21600);
+  if (req.op === 'open') {
+    let session = req.session;
+    if (!session) {
+      session = Utilities.getUuid() + Utilities.getUuid();
+      cache.put('dk_' + sha(session), email, 21600);
+    }
+    return { email: email, role: role, session: session, docs: deskList(email, 'audits') };
+  }
+  if (req.op === 'list') return { docs: deskList(email, deskPath(req.path)) };
+  if (req.op === 'write') return withLock(() => deskWrite(email, req.ops));
+  if (req.op === 'ai') return withLock(() => deskCount(email));
+  return { error: 'Not allowed' };
+}
+
+function deskPath(path) {
+  if (!/^(audits|[pt]_[\w-]{1,60})$/.test(String(path))) throw new Error('Bad path');
+  return path;
+}
+
+function deskSheet() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Desk') || ss.insertSheet('Desk').appendRow(['key', 'at', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6']);
+}
+
+function deskKeys(sh) {
+  const n = sh.getLastRow() - 1;
+  return n < 1 ? [] : sh.getRange(2, 1, n, 1).getValues().map((r) => String(r[0]));
+}
+
+function deskList(email, path) {
+  const sh = deskSheet();
+  const start = email + '|' + path + '|';
+  const keys = deskKeys(sh);
+  const out = [];
+  // Only this person's rows are read, in runs of neighbouring rows.
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].indexOf(start) !== 0) continue;
+    let n = 1;
+    while (i + n < keys.length && keys[i + n].indexOf(start) === 0) n++;
+    sh.getRange(i + 2, 3, n, DESK_CELLS).getValues().forEach((r, j) => out.push({ id: keys[i + j].slice(start.length), data: r.join('') }));
+    i += n - 1;
+  }
+  return out;
+}
+
+function deskWrite(email, ops) {
+  if (!Array.isArray(ops) || ops.length > 500) throw new Error('Bad request');
+  ops.forEach((o) => {
+    deskPath(o.path);
+    if (!/^[\w.-]{1,120}$/.test(String(o.id))) throw new Error('Bad id');
+    if (o.data !== null && (typeof o.data !== 'string' || o.data.length > DESK_CELLS * DESK_CELL)) throw new Error('This audit is too large to save');
+  });
+  const sh = deskSheet();
+  const keys = deskKeys(sh);
+  const at = {};
+  let mine = 0;
+  keys.forEach((k, i) => {
+    at[k] = i;
+    if (k.indexOf(email + '|') === 0) mine++;
+  });
+  const fresh = [];
+  const drop = [];
+  ops.forEach((o) => {
+    const key = email + '|' + o.path + '|' + o.id;
+    const i = at[key];
+    if (o.data === null) {
+      if (i !== undefined) drop.push(i);
+      return;
+    }
+    const row = [safe(key), Date.now()];
+    for (let c = 0; c < DESK_CELLS; c++) row.push(safe(o.data.slice(c * DESK_CELL, (c + 1) * DESK_CELL)));
+    if (i === undefined) fresh.push(row);
+    else sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  });
+  if (mine + fresh.length - drop.length > DESK_ROWS) throw new Error('Storage is full. Delete an old audit first');
+  if (fresh.length) {
+    const last = sh.getLastRow();
+    const short = last + fresh.length - sh.getMaxRows();
+    if (short > 0) sh.insertRowsAfter(sh.getMaxRows(), short);
+    sh.getRange(last + 1, 1, fresh.length, fresh[0].length).setValues(fresh);
+  }
+  drop.sort((a, b) => b - a).forEach((i) => sh.deleteRow(i + 2));
+  return { ok: true };
+}
+
+// Asked by the AI worker (worker/index.js) before each request.
+function deskCount(email) {
+  const props = PropertiesService.getScriptProperties();
+  const day = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  let use = JSON.parse(props.getProperty('DESK_AI') || '{}');
+  if (use.day !== day) use = { day: day, all: 0, by: {} };
+  if ((use.by[email] || 0) >= DESK_AI_EACH || use.all >= DESK_AI_ALL) return { error: 'limit' };
+  use.by[email] = (use.by[email] || 0) + 1;
+  use.all++;
+  props.setProperty('DESK_AI', JSON.stringify(use));
+  return { ok: true };
 }
 
 // The bot's token stays in Script Properties and is never sent to the page.

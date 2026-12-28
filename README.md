@@ -45,6 +45,14 @@ Admins add or remove users in Settings. The server sends each role only its own 
 
 Heads added in Settings are shown to employees together as "Other". With encryption on, the server cannot read the amounts, so employees get no summary. Do not share the Sheet itself with members.
 
+## Coop Audit Desk
+
+`docs/audit/` is the audit app: https://connectcoops.sivapnlr80.workers.dev/AuditDesk. Visitors see only its first page. Roles `employee` (shown as Member), `viewer`, `editor` and `admin` can open it, each with their own audits only, kept in the Sheet's `Desk` tab. Never commit a society's data or a backup file here.
+
+Reading photos and PDFs needs an Anthropic API key. In Cloudflare: Workers & Pages → connectcoops → Settings → Variables and Secrets → add a **Secret** named `ANTHROPIC_API_KEY`. `worker/index.js` uses it; the model is `AI_MODEL` in `wrangler.jsonc`. Limits: 200 requests a day for one person, 600 for all (`DESK_AI_EACH`, `DESK_AI_ALL` in `Code.gs`).
+
+After changing a file in `docs/audit`, raise its `?v=` number in `index.html` and `site.js`.
+
 ## Security
 
 - HTTPS, Google sign-in, server-side token and role checks on every request.

@@ -1,5 +1,8 @@
 {
   "name": "connectcoops",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./home" }
+  "main": "worker/index.js",
+  "keep_vars": true,
+  "vars": { "AI_MODEL": "claude-sonnet-5-6" },
+  "assets": { "directory": "./home", "binding": "ASSETS" }
 }
