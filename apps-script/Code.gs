@@ -233,10 +233,27 @@ function deskUse() {
   return { day: day, all: 0, by: {} };
 }
 
+// Each person's requests and credits since this count began: { since, by: { email: [requests, credits] } }.
+function deskTotals(use) {
+  const saved = PropertiesService.getScriptProperties().getProperty('DESK_AI_BY');
+  if (saved) return JSON.parse(saved);
+  const by = {};
+  Object.keys(use.by).forEach((e) => (by[e] = [use.by[e], (use.nby || {})[e] || 0]));
+  return { since: use.day, by: by };
+}
+
+function deskAdd(use, email, requests, credits) {
+  const total = deskTotals(use);
+  const t = total.by[email] || [0, 0];
+  total.by[email] = [t[0] + requests, t[1] + credits];
+  PropertiesService.getScriptProperties().setProperty('DESK_AI_BY', JSON.stringify(total));
+}
+
 // Asked by the AI worker (worker/index.js) before each request.
 function deskCount(email, role) {
   const use = deskUse();
   if ((role !== 'admin' && (use.by[email] || 0) >= DESK_AI_EACH) || use.all >= DESK_AI_ALL) return { error: 'limit' };
+  deskAdd(use, email, 1, 0); // before today's count changes, which the first total is made from
   use.by[email] = (use.by[email] || 0) + 1;
   use.all++;
   PropertiesService.getScriptProperties().setProperty('DESK_AI', JSON.stringify(use));
@@ -251,6 +268,7 @@ function deskUsed(email, req) {
   else {
     const n = Math.round(Number(req.n) || 0);
     if (n <= 0 || n > DESK_FREE || (use.done || 0) >= use.all) return { ok: true };
+    deskAdd(use, email, 0, n);
     use.n = (use.n || 0) + n;
     use.done = (use.done || 0) + 1;
     if (req.est) use.est = (use.est || 0) + 1;
@@ -289,7 +307,7 @@ function geminiUsed(req) {
 
 function aiUse() {
   const use = withLock(deskUse);
-  return { ai: { gem: geminiUse(), free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
+  return { ai: { gem: geminiUse(), free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, total: deskTotals(use), log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
 }
 
 // The bot's token stays in Script Properties and is never sent to the page.

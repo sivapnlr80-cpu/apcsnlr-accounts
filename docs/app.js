@@ -217,6 +217,13 @@ function geminiCard(){
   return `<div class="card"><h3>Gemini backup, today</h3>${state}${rows.length?table(['Model','Requests','Tokens','Daily limit','Balance'],rows,[1,2,3,4]):'<p class="mu">Not used today.</p>'}
   <p class="mu">Google does not tell the app the balance. The daily limit shows here after it is reached once; until then see <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener">your limits in Google AI Studio</a>. Only requests made through this app are counted. Google's day starts at 1:30 pm in India (12:30 pm in summer).</p></div>`;
 }
+// Every account that can use the app, with those who have not used the AI shown as 0.
+function peopleCard(){
+  const d=aiUse.today,total=aiUse.total,int=n=>Math.round(n).toLocaleString('en-IN');
+  const of=e=>[d.by[e]||0,d.nby?.[e]||0,...(total?total.by[e]||[0,0]:[])];
+  const list=[...new Set([...users.map(u=>u.email),...Object.keys(d.by),...Object.keys(total?.by||{})])].map(e=>[e,of(e)]).sort((a,b)=>(b[1][3]||0)-(a[1][3]||0)||b[1][1]-a[1][1]||a[0].localeCompare(b[0]));
+  return `<div class="card"><h3>By person</h3>${table(['Email','Requests today','Credits today',...(total?['Requests in all','Credits in all']:[])],list.map(([e,v])=>[esc(e),...v.map(int)]),total?[1,2,3,4]:[1,2])}${total?`<p class="mu">“In all” is counted from ${dmy(total.since)}. Earlier use was not recorded by person.</p>`:''}</div>`;
+}
 function aiPane(){
   const again='<button type="button" data-act="aiuse">Refresh</button>';
   if(!aiUse){loadAi();return '<div class="card"><h3>AI usage</h3><p class="mu">Loading…</p></div>'}
@@ -229,7 +236,7 @@ function aiPane(){
   ${d.full?'<p class="out">Cloudflare says today\'s free credits are finished.</p>':''}${missed>0&&!d.full?`<p class="out">${missed} request${missed===1?' has':'s have'} no credit count, so the real balance may be lower.</p>`:''}
   <p class="mu">Credits start again at 5:30 am. On Cloudflare's Free plan nothing is charged; when they finish, the Gemini backup reads if its key is set in Cloudflare; otherwise reading stops. This is the app's own count${d.est?`, partly estimated (${d.est} request${d.est===1?'':'s'})`:''}; the exact figure is in Cloudflare, under Workers AI. An employee can make ${each} requests a day; admins have no such limit.</p>${again}</div>
   ${geminiCard()}
-  <div class="card"><h3>By person, today</h3>${Object.keys(d.by).length?table(['Email','Requests','Credits'],Object.entries(d.by).sort((a,b)=>b[1]-a[1]).map(([e,k])=>[esc(e),k,int(d.nby?.[e]||0)]),[1,2]):'<p class="mu">No readings today.</p>'}</div>
+  ${peopleCard()}
   <div class="card"><h3>Earlier days</h3>${log.length?table(['Date','Requests','Credits'],[...log].reverse().map(r=>[dmy(r[0]),r[1],r[3]?int(r[2]):'Not counted']),[1,2]):'<p class="mu">The daily history starts tomorrow.</p>'}</div>`;
 }
 // The Day Book keeps its own dates, today until changed; the reports keep the financial year.
