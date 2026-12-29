@@ -53,7 +53,7 @@ const allowed=v=>limited()?v==='home':(canWrite||!['add','daybook','heads'].incl
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
-const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label>${['xlsx','pdf'].map(k=>`<button data-act="${k}">Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
+const range=(one)=>`<div class="row">${one?'':`<label>From<input type="date" data-ui="from" value="${ui.from}"></label>`}<label>${one?'As on':'To'}<input type="date" data-ui="to" value="${ui.to}"></label><button type="button" class="pri" data-act="show">Show</button>${['xlsx','pdf'].map(k=>`<button data-act="${k}">Download ${k==='pdf'?'PDF':'Excel'}</button>`).join('')}</div>`;
 const headOpts=(sel,order)=>order.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([k,v])=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
 
 const when=t=>t?new Date(+t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'-';
@@ -259,6 +259,17 @@ function refresh(){
   if(busy){keep();refresh.later=1;return}
   refresh.later=0;render();
 }
+// Report dates apply together, on Show or Enter: a date box reports a change while its year is still being typed.
+function showRange(){
+  const boxes=[...$('main').querySelectorAll('input[type=date][data-ui]')];
+  if(boxes.some(el=>!el.value||el.value<'2000')) return toast('Enter the full date: day, month and year');
+  if(boxes.length>1&&boxes[0].value>boxes[1].value) return toast('From date is after To date');
+  for(const el of boxes) ui[el.dataset.ui]=el.value;
+  render();
+}
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Enter'&&ev.target.matches('input[type=date][data-ui]')){ev.preventDefault();showRange()}
+});
 function keep(){if($('form'))for(const el of $('form').querySelectorAll('input,select,textarea'))ui.draft[el.id]=el.value}
 
 async function save(entries){
@@ -337,7 +348,8 @@ document.addEventListener('click',async ev=>{
     t.disabled=false;return;
   }
   if(t.dataset.tab||t.dataset.dact||t.dataset.party||t.dataset.collect) return;
-  if(t.dataset.head){keep();ui.draft.h=t.dataset.head;render()}
+  if(t.dataset.act==='show') showRange();
+  else if(t.dataset.head){keep();ui.draft.h=t.dataset.head;render()}
   else if(t.dataset.day){keep();ui.draft.d=t.dataset.day;render()}
   else if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
   else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e)};location.hash='add';render()}
@@ -433,7 +445,7 @@ document.addEventListener('change',async ev=>{
       try{await api('user',{email,role:t.value});await reload();toast(`Role changed to ${name}`);render()}catch(err){fail(err);render()}
     }
     else if(t.id==='viewas'){viewAs=t.value==='admin'?'':t.value;setRole();ui.edit=null;location.hash='home';render();scrollTo(0,0);$('viewas').focus()}
-    else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
+    else if(t.dataset.ui){if(t.value&&t.type!=='date'){ui[t.dataset.ui]=t.value;render()}}
     else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});clean(t);toast('Saved')}
     else if(t.id==='lock'){await setCfg({lock:t.value});clean(t);toast(t.value?'Locked':'Unlocked')}
     else if(t.id==='imp'&&t.files[0]){
