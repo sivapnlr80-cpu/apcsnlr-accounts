@@ -148,7 +148,7 @@ V.diary=function(){
     if(!offs.includes(DV.office)) DV.office=offs[0]||'';
     const L=staff.filter(r=>key(r)===DV.office).sort((a,b)=>a.n.localeCompare(b.n)),m=L.find(r=>r.id===DV.move);
     const opts=(list,sel)=>list.map(k=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(label(k))}</option>`).join('');
-    const move=m&&isAdmin?`<div class="card"><h3>Transfer ${esc(m.n)}</h3><p>Moves with them: Old balance <b>₹${fmt(m.obal)}</b>, New balance <b>₹${fmt(m.nbal)}</b></p><div class="row"><label>To office<select id="moveto">${opts(offs.filter(k=>k!==DV.office),'')}</select></label><button class="pri" data-dact="domove">Transfer</button><button data-dact="nomove">Cancel</button></div><p class="mu">For a new office, use ✎ and type its name.</p></div>`:'';
+    const move=m&&isAdmin?`<div class="card" id="movecard"><h3>Transfer ${esc(m.n)}</h3><p>Moves with them: Old balance <b>₹${fmt(m.obal)}</b>, New balance <b>₹${fmt(m.nbal)}</b></p><div class="row"><label>To office<select id="moveto"><option value="">-- Choose office --</option>${opts(offs.filter(k=>k!==DV.office),'')}</select></label><button class="pri" data-dact="domove">Transfer</button><button data-dact="nomove">Cancel</button></div><p class="mu">For a new office, use ✎ and type its name.</p></div>`:'';
     const F=['obal','nbal','bal','rec','s','bg','po','bag'];
     sheet=[[`Diary ${y} Employees: ${label(DV.office)}`],['Sl.','Name','Old balance','New balance','Total balance','Received','Small','Big','Poster','Bag'],...L.map((r,i)=>[i+1,r.n,...F.map(f=>num(r[f]))]),['','TOTAL',...F.map(f=>sum(L,f))]];
     return bar+`<div class="row"><label>Office<select data-dv="office">${opts(offs,DV.office)}</select></label>${isAdmin?`<button data-dact="addsociety">+ Add Society</button>${DV.office?'<button data-dact="addstaff">+ Add employee</button><button data-dact="deloffice" class="danger">Delete office</button>':''}`:''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>${move}
@@ -216,7 +216,7 @@ document.addEventListener('click',async ev=>{
     else if(dact==='addsociety'){DV.edit={t:'society',div:DV.office.split('|')[0],sub:'',y:DV.year,due:0};render()}
     else if(sec){DV.sec=sec;DV.ny=null;render()}
     else if(tab){DV.tab=tab;DV.edit=DV.ny=null;render()}
-    else if(move){DV.move=move;render()}
+    else if(move){DV.move=move;render();$('movecard').scrollIntoView({block:'center'});$('moveto').focus({preventScroll:true})}
     else if(party){DV.edit={...filled(carrier().carry(drafts[party]||diary[party]))};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
@@ -229,7 +229,9 @@ document.addEventListener('click',async ev=>{
       const to=$('moveto').value;
       if(!to) return toast('Choose an office');
       const [div,sub]=to.split('|');
-      await saveParties([{...diary[DV.move],div,sub}]);DV.move='';toast('Transferred');render();
+      await saveParties([{...diary[DV.move],div,sub}]);
+      // Open the office they went to, so they are seen there with their balances.
+      DV.office=to;DV.move='';render();toast('Transferred to '+sub);
     }
     else if(dact==='close'){DV.edit=null;render()}
     else if(dact==='newyear'){
