@@ -15,12 +15,15 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
-const ROLE={admin:'Administrator',editor:'Editor',viewer:'EC member',employee:'Employee',guest:'Guest'};
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
+const ROLE={admin:'Administrator',editor:'Editor',viewer:'EC member',reader:'Viewer',employee:'Member',guest:'Guest'};
+// Roles an admin can give. 'viewer' is the stored name of an EC member, 'reader' of a Viewer.
+const GIVE=[['employee','Member','yearly summary, news'],['viewer','EC Member','all accounts and meetings'],['reader','Viewer','all accounts, no meetings'],['editor','Editor','can enter'],['admin','Admin','everything']];
+const roleOpts=(sel,info)=>GIVE.map(([k,n,i])=>`<option value="${k}"${k===sel?' selected':''}>${n}${info?` (${i})`:''}</option>`).join('');
 // An admin can look at the pages as another role does; nothing can be saved meanwhile.
 function setRole(){
   const r=role==='admin'&&viewAs||role;
-  canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';
+  canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';isReader=r==='reader';
 }
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
@@ -46,7 +49,7 @@ const openingCapital=()=>num(cfg.open.cash)+Object.keys(heads()).reduce((s,k)=>s
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
 // Guests and employees are not sent the books, so they have the first page only.
 const limited=()=>isGuest||isEmp;
-const allowed=v=>limited()?v==='home':canWrite||!['add','daybook','heads'].includes(v);
+const allowed=v=>limited()?v==='home':(canWrite||!['add','daybook','heads'].includes(v))&&!(v==='meet'&&isReader);
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
@@ -190,8 +193,8 @@ heads(){
   news:newsPane,
   events:eventsPane,
   meet:meetPane,
-  users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur"><option value="employee">Employee (yearly summary, news)</option><option value="viewer">EC member (sees all accounts)</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><button class="pri">Add / update</button></div>
-  ${table(['Email','Role',''],users.map(u=>[esc(u.email),{employee:'Employee',viewer:'EC member',editor:'Editor',admin:'Admin'}[u.role]||esc(u.role),u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
+  users:()=>`<form class="card" id="adduser"><h3>Users</h3><div class="row"><label>Google email<input type="email" id="um" required></label><label>Role<select id="ur">${roleOpts('employee',true)}</select></label><button class="pri">Add / update</button></div>
+  ${table(['Email','Role',''],users.map(u=>[esc(u.email),u.email===me?ROLE[u.role]||esc(u.role):`<select data-urole="${esc(u.email)}" aria-label="Role of ${esc(u.email)}">${GIVE.some(g=>g[0]===u.role)?'':'<option value="" selected disabled>Choose</option>'}${roleOpts(u.role)}</select>`,u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
   return pick+panes[ui.sec]();
 }};
 
@@ -233,7 +236,7 @@ function aiPane(){
 let otherRange={from:today,to:today},onBook=false;
 function render(){
   if(!ready) return;
-  $('who').innerHTML=`Signed in as ${esc(me)} · ${ROLE[role]||''}${role==='admin'?` <label>View as <select id="viewas">${['admin','viewer','employee','guest'].map(r=>`<option value="${r}" ${r===(viewAs||'admin')?'selected':''}>${ROLE[r]}</option>`).join('')}</select></label>`:''}`;
+  $('who').innerHTML=`Signed in as ${esc(me)} · ${ROLE[role]||''}${role==='admin'?` <label>View as <select id="viewas">${['admin','viewer','reader','employee','guest'].map(r=>`<option value="${r}" ${r===(viewAs||'admin')?'selected':''}>${ROLE[r]}</option>`).join('')}</select></label>`:''}`;
   $('who').classList.toggle('preview',!!viewAs);
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
@@ -423,6 +426,12 @@ document.addEventListener('change',async ev=>{
     }
     else if(t.id==='otherh'){if(t.value){keep();ui.draft.h=t.value;t.blur();render()}}
     else if(t.id==='d'&&view()==='add'){keep();render()}
+    else if(t.dataset.urole){
+      const email=t.dataset.urole,name=GIVE.find(g=>g[0]===t.value)[1];
+      if(t.value==='admin'&&!confirm(`Make ${email} an Admin? An Admin can change everything, including users.`)){render();return}
+      t.disabled=true;
+      try{await api('user',{email,role:t.value});await reload();toast(`Role changed to ${name}`);render()}catch(err){fail(err);render()}
+    }
     else if(t.id==='viewas'){viewAs=t.value==='admin'?'':t.value;setRole();ui.edit=null;location.hash='home';render();scrollTo(0,0);$('viewas').focus()}
     else if(t.dataset.ui){if(t.value){ui[t.dataset.ui]=t.value;render()}}
     else if(t.dataset.open){await setCfg({open:{...cfg.open,[t.dataset.open]:num(t.value)}});clean(t);toast('Saved')}

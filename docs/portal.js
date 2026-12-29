@@ -60,6 +60,6 @@ document.addEventListener('click',async ev=>{
   b.disabled=true;
   try{
     await api(yes?'user':'decline',yes?{email,role:'employee'}:{email});
-    await reload();toast(yes?'Approved as employee':'Request declined');render();
+    await reload();toast(yes?'Approved as member':'Request declined');render();
   }catch(err){fail(err);b.disabled=false}
 });

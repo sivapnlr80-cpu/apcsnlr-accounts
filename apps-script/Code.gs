@@ -1,6 +1,6 @@
 const COLS = ['id', 'd', 's', 'h', 'p', 'c', 'b', 'k', 'x', 'm', 'enc', 'by', 'at'];
 const DATA = COLS.indexOf('by');
-const ROLES = ['admin', 'editor', 'viewer', 'employee'];
+const ROLES = ['admin', 'editor', 'viewer', 'reader', 'employee'];
 // Built-in heads for the employees' summary (types as in docs/app.js).
 const INCOME = ['diary', 'diary_old', 'sale', 'sale_diary', 'rent_room', 'rent_apgb', 'interest', 'other_income'];
 const EXPENSE = ['contingent', 'meeting', 'transport', 'felicitation', 'diary_dues', 'bags', 'rent_share', 'electricity', 'property_tax', 'prof_tax', 'maintenance'];
@@ -13,7 +13,7 @@ function setup() {
   };
   make('Entries', COLS);
   make('Diary', ['id', 'data', 'by', 'at']);
-  make('Users', ['email', 'role (admin / editor / viewer / employee)']);
+  make('Users', ['email', 'role (admin / editor / viewer = EC member / reader = Viewer / employee = Member)']);
   make('Config', ['key', 'value']);
   make('Audit', ['time', 'email', 'action', 'details']);
   const users = ss.getSheetByName('Users');
@@ -88,7 +88,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: readMeetings(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' ? [] : readMeetings(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
