@@ -233,20 +233,28 @@ function deskUse() {
   return { day: day, all: 0, by: {} };
 }
 
-// Each person's requests and credits since this count began: { since, by: { email: [requests, credits] } }.
-function deskTotals(use) {
-  const saved = PropertiesService.getScriptProperties().getProperty('DESK_AI_BY');
-  if (saved) return JSON.parse(saved);
-  const by = {};
-  Object.keys(use.by).forEach((e) => (by[e] = [use.by[e], (use.nby || {})[e] || 0]));
-  return { since: use.day, by: by };
+// Each person's requests and credits for each day: a row is day, email, requests, credits.
+// The day is written as text, or the sheet would turn it into a date.
+function aiSheet(use) {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('AIUse');
+  if (!sh) {
+    sh = ss.insertSheet('AIUse');
+    sh.appendRow(['day', 'email', 'requests', 'credits']);
+    Object.keys(use.by).forEach((e) => sh.appendRow(["'" + use.day, safe(e), use.by[e], (use.nby || {})[e] || 0]));
+  }
+  return sh;
+}
+
+function deskDays(use) {
+  return aiSheet(use).getDataRange().getValues().slice(1).map((r) => [String(r[0]), String(r[1]), Number(r[2]) || 0, Number(r[3]) || 0]);
 }
 
 function deskAdd(use, email, requests, credits) {
-  const total = deskTotals(use);
-  const t = total.by[email] || [0, 0];
-  total.by[email] = [t[0] + requests, t[1] + credits];
-  PropertiesService.getScriptProperties().setProperty('DESK_AI_BY', JSON.stringify(total));
+  const rows = deskDays(use);
+  const i = rows.findIndex((r) => r[0] === use.day && r[1] === email);
+  if (i < 0) aiSheet(use).appendRow(["'" + use.day, safe(email), requests, credits]);
+  else aiSheet(use).getRange(i + 2, 3, 1, 2).setValues([[rows[i][2] + requests, rows[i][3] + credits]]);
 }
 
 // Asked by the AI worker (worker/index.js) before each request.
@@ -307,7 +315,7 @@ function geminiUsed(req) {
 
 function aiUse() {
   const use = withLock(deskUse);
-  return { ai: { gem: geminiUse(), free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, total: deskTotals(use), log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
+  return { ai: { gem: geminiUse(), free: DESK_FREE, each: DESK_AI_EACH, max: DESK_AI_ALL, today: use, days: withLock(() => deskDays(use)), log: JSON.parse(PropertiesService.getScriptProperties().getProperty('DESK_AI_LOG') || '[]') } };
 }
 
 // The bot's token stays in Script Properties and is never sent to the page.
@@ -503,8 +511,13 @@ function devices() {
 
 function deviceEmail(device) {
   const hash = sha(String(device));
-  const row = devices().getDataRange().getValues().slice(1).find((r) => r[0] === hash && Number(r[2]) > Date.now());
-  return row ? String(row[1]) : null;
+  const sh = devices();
+  const data = sh.getDataRange().getValues();
+  const i = data.findIndex((r, n) => n && r[0] === hash && Number(r[2]) > Date.now());
+  if (i < 0) return null;
+  // A device in use stays saved; one not used for DEVICE_DAYS is forgotten. Written once a day at most.
+  if (Number(data[i][2]) - Date.now() < (DEVICE_DAYS - 1) * 864e5) sh.getRange(i + 1, 3).setValue(Date.now() + DEVICE_DAYS * 864e5);
+  return String(data[i][1]);
 }
 
 function enroll(email) {

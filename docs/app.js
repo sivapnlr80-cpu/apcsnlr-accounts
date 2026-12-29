@@ -217,12 +217,18 @@ function geminiCard(){
   return `<div class="card"><h3>Gemini backup, today</h3>${state}${rows.length?table(['Model','Requests','Tokens','Daily limit','Balance'],rows,[1,2,3,4]):'<p class="mu">Not used today.</p>'}
   <p class="mu">Google does not tell the app the balance. The daily limit shows here after it is reached once; until then see <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener">your limits in Google AI Studio</a>. Only requests made through this app are counted. Google's day starts at 1:30 pm in India (12:30 pm in summer).</p></div>`;
 }
-// Every account that can use the app, with those who have not used the AI shown as 0.
+// Only those who used the AI between the two dates; today alone until other dates are shown.
 function peopleCard(){
-  const d=aiUse.today,total=aiUse.total,int=n=>Math.round(n).toLocaleString('en-IN');
-  const of=e=>[d.by[e]||0,d.nby?.[e]||0,...(total?total.by[e]||[0,0]:[])];
-  const list=[...new Set([...users.map(u=>u.email),...Object.keys(d.by),...Object.keys(total?.by||{})])].map(e=>[e,of(e)]).sort((a,b)=>(b[1][3]||0)-(a[1][3]||0)||b[1][1]-a[1][1]||a[0].localeCompare(b[0]));
-  return `<div class="card"><h3>By person</h3>${table(['Email','Requests today','Credits today',...(total?['Requests in all','Credits in all']:[])],list.map(([e,v])=>[esc(e),...v.map(int)]),total?[1,2,3,4]:[1,2])}${total?`<p class="mu">“In all” is counted from ${dmy(total.since)}. Earlier use was not recorded by person.</p>`:''}</div>`;
+  const {today:d,days}=aiUse,int=n=>Math.round(n).toLocaleString('en-IN');
+  const from=ui.aiFrom||d.day,to=ui.aiTo||d.day,by={};
+  // Until the script is updated there are only today's figures.
+  for(const [day,e,n,c] of days||Object.keys(d.by).map(e=>[d.day,e,d.by[e],d.nby?.[e]||0])) if(day>=from&&day<=to){const t=by[e]=by[e]||[0,0];t[0]+=n;t[1]+=c}
+  const list=Object.entries(by).filter(([,v])=>v[0]||v[1]).sort((a,b)=>b[1][1]-a[1][1]||b[1][0]-a[1][0]);
+  const total=list.reduce((t,[,v])=>[t[0]+v[0],t[1]+v[1]],[0,0]);
+  const since=(days||[]).reduce((m,r)=>r[0]<m?r[0]:m,d.day);
+  return `<div class="card"><h3>By person</h3><div class="row"><label>From<input type="date" data-ui="aiFrom" value="${from}"></label><label>To<input type="date" data-ui="aiTo" value="${to}"></label><button type="button" class="pri" data-act="show">Show</button></div>
+  ${list.length?table(['Email','Requests','Credits'],[...list.map(([e,v])=>[esc(e),int(v[0]),int(v[1])]),...(list.length>1?[row(['Total',int(total[0]),int(total[1])],'t')]:[])],[1,2]):'<p class="mu">Nobody used the AI on these dates.</p>'}
+  <p class="mu">Use by person is recorded from ${dmy(since)}. A day starts at 5:30 am.</p></div>`;
 }
 function aiPane(){
   const again='<button type="button" data-act="aiuse">Refresh</button>';
@@ -509,10 +515,26 @@ let device='',secret=null,lastPass='';
 const bioSaved=()=>{const s=JSON.parse(localStorage.getItem('bio')||'null');return s?.v===2?s:null};
 const canBio=async()=>!!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable();
 async function offerBio(){
-  if(isGuest||$('ask')||device||bioSaved()||sessionStorage.getItem('bioNo')||!await canBio()||$('ask')) return;
-  $('main').insertAdjacentHTML('beforebegin','<div class="card" id="ask"><p>Enable fingerprint / Face ID login on this device?</p><div class="row"><button class="pri" data-bio="enable">Yes</button><button data-bio="later">No</button></div></div>');
+  if(isGuest||$('ask')||device||bioSaved()||sessionStorage.getItem('bioNo')) return;
+  const lock=await canBio();
+  if($('ask')) return;
+  $('main').insertAdjacentHTML('beforebegin',`<div class="card" id="ask"><p><b>Save this computer?</b> “Save” opens the app without signing in until you press Sign out, so anyone using this computer can see the accounts.${lock?' “Windows / phone lock” asks for your PIN, fingerprint or face each time.':''}</p><div class="row"><button class="pri" data-bio="stay">Save this computer</button>${lock?'<button data-bio="enable">Use Windows / phone lock</button>':''}<button data-bio="later">No</button></div></div>`);
+}
+// A saved computer opens with its own key, with no Google sign-in.
+async function openSaved(){
+  const s=await keyStore('readonly',t=>t.get('k')).catch(()=>null);
+  if(!s?.device){localStorage.removeItem('bio');return location.reload()}
+  secret=s;device=s.device;
+  if(!sessionStorage.getItem('sid')) await logIn();
+  boot();
 }
 const bio={
+  async stay(){
+    const d=(await api('enroll')).device;
+    await keyStore('readwrite',s=>s.put({device:d,key},'k'));
+    localStorage.setItem('bio',JSON.stringify({v:2,stay:1}));
+    device=d;clearTimeout(idle);$('ask').remove();toast('This computer is saved. Sign out to forget it.');
+  },
   async enable(){
     const salt=b64(rand(32));
     const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'APCSNLR Accounts'},user:{id:rand(16),name:me,displayName:me},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},extensions:{prf:{}}}});
@@ -639,14 +661,19 @@ function logout(expired){
   token='';key=null;rows={};ready=false;sessionStorage.removeItem('t');
   window.google?.accounts.id.disableAutoSelect();
   // Sign out goes to the home page; an expired sign-in stays here to sign in again.
-  if(expired===true) location.reload(); else location.replace(HOME);
+  const go=()=>{if(expired===true) location.reload(); else location.replace(HOME)};
+  if(!bioSaved()?.stay) return go();
+  // Signing out also forgets a saved computer.
+  if(device) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'unenroll',device}),keepalive:true}).catch(()=>{});
+  device='';localStorage.removeItem('bio');
+  keyStore('readwrite',t=>t.delete('k')).catch(()=>{}).then(go);
 }
 // Signs out after 5 idle minutes. The time of the last activity is checked too, because a
 // sleeping phone or a background tab can hold the timer back.
 const IDLE=5*60e3;
 let seen=+sessionStorage.getItem('seen')||0;
 function bump(){
-  if(!(token||device)) return;
+  if(!(token||device)||bioSaved()?.stay) return;
   const now=Date.now();
   if(seen&&now-seen>=IDLE) return logout();
   if(now-seen<1000) return;
@@ -669,7 +696,8 @@ window.addEventListener('DOMContentLoaded',()=>{
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(!CONFIG.API_URL||!CONFIG.CLIENT_ID){$('main').innerHTML='<div class="card">Setup pending: fill config.js (see README).</div>';return}
   const init=()=>google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;sessionStorage.setItem('t',token);bump();$('main').innerHTML='<div class="card">Loading…</div>';logIn();boot()}});
-  if(token){if(seen&&Date.now()-seen>=IDLE)return logout();seen=0;bump();boot();gsi.then(init).catch(()=>{})}
+  if(bioSaved()?.stay){$('main').innerHTML='<div class="card">Loading…</div>';openSaved()}
+  else if(token){if(seen&&Date.now()-seen>=IDLE)return logout();seen=0;bump();boot();gsi.then(init).catch(()=>{})}
   else{$('main').innerHTML=`<div class="portal">${title('Association accounts','District Unit, SPSR Nellore')}<div class="split even"><section class="card"><h3>Members and employees</h3>${bioSaved()?'<p><button class="pri" data-bio="login">Login with fingerprint / Face ID</button> <button data-bio="forget">Remove fingerprint login</button></p>':''}<p>Sign in with your Google account.</p><div id="gbtn"></div><ul class="who-sees"><li><b>EC members:</b> all accounts and reports</li><li><b>Employees:</b> yearly income and expenses, news and events</li></ul></section><section class="card"><h3>Guests</h3><p>News, events and details of the association are open to everyone, without sign-in.</p><p><a class="btn" href="${HOME}">Go to the association website</a></p><p class="mu">Working in the Cooperation Department? Sign in once and send a request for employee access.</p></section></div></div>`;gsi.then(()=>{init();if($('gbtn'))google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large'})}).catch(()=>{if($('gbtn'))$('gbtn').textContent='Google sign-in did not load. Check the network and reload.'})}
   setInterval(()=>{if((ready||stale)&&!document.hidden)load().catch(()=>{})},60000);
 });
