@@ -16,7 +16,7 @@ function ecPage(){
   const b=balances('9999'),M=months(),now=today.slice(0,7);
   const net=Object.entries(periodNet(fy(),'9999'));
   const ti=sumV(net.filter(([k])=>htype(k)==='income')),te=sumV(net.filter(([k])=>htype(k)==='expense')),sur=ti-te;
-  const cash=cashAt('9999',true),banks=Object.keys(heads()).filter(k=>htype(k)==='bank'),bank=banks.reduce((s,k)=>s+(b[k]||0),0);
+  const cash=cashAt('9999',true),banks=Object.keys(heads()).filter(k=>htype(k)==='bank');
   const cur=M.find(x=>x.key===now)||M[11],neg=banks.filter(k=>b[k]<0);
   const max=Math.max(1,...M.map(x=>Math.max(x.inc,x.exp)));
   const sel=DASH.m>=0?DASH.m:Math.max(0,M.findIndex(x=>x.key===now)),s=M[sel];
@@ -27,7 +27,7 @@ function ecPage(){
   <details><summary class="mu">View as table</summary>${table(['Month','Income ₹','Expenses ₹'],M.map(x=>[x.name,fmt(x.inc),fmt(x.exp)]),[1,2])}</details></div>`;
   return `<div class="dash"><div class="head"><h2>Dashboard</h2><span class="mu">FY ${fy().slice(0,4)}-${String(+fy().slice(0,4)+1).slice(2)} · as on ${dmy(today)}</span></div>
   ${neg.length?`<p class="card warn">⚠ ${neg.map(k=>esc(hname(k))).join(', ')}: balance is negative. Check that the opening balance is entered${isAdmin?' in <a href="#heads">Settings</a>':''}.</p>`:''}
-  ${requestCard()}<div class="kpis">${kpi('cash','Cash in hand',cash,'₹'+fmt(cash))}${kpi('bank','Bank balance',bank,banks.length+' account(s)',bank<0?'out':'')}${kpi('up','Income this FY',ti,'This month '+short(cur.inc),'in')}${kpi('down','Expenses this FY',te,'This month '+short(cur.exp),'out')}${kpi('sum',sur>=0?'Surplus this FY':'Deficit this FY',Math.abs(sur),ti>0?Math.round(sur/ti*100)+'% of income':'',sur>=0?'in':'out')}</div>
+  ${requestCard()}<div class="kpis">${kpi('cash','Cash in hand',cash,'₹'+fmt(cash))}${kpi('up','Income this FY',ti,'This month '+short(cur.inc),'in')}${kpi('down','Expenses this FY',te,'This month '+short(cur.exp),'out')}${kpi('sum',sur>=0?'Surplus this FY':'Deficit this FY',Math.abs(sur),ti>0?Math.round(sur/ti*100)+'% of income':'',sur>=0?'in':'out')}</div>
   ${trend}<div class="two">${stockCard()}${diaryCard()}</div></div>`;
 }
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-month]');if(t){DASH.m=+t.dataset.month;render()}});
