@@ -1,4 +1,6 @@
-const DV={year:+today.slice(0,4),cads:{},tab:'abstract',div:'',q:'',edit:null};
+// Years before this one are closed: view and download only.
+const DIARY_FROM=2027,isLocked=y=>y<DIARY_FROM;
+const DV={year:Math.max(+today.slice(0,4),DIARY_FROM),cads:{},tab:'abstract',div:'',q:'',edit:null};
 let diary={};
 // Rows edited in the list and not yet saved, by id.
 let drafts={};
@@ -104,11 +106,12 @@ const kitOf=scope=>slabs(scope==='ny'?DV.ny.kit:dcfg(DV.year).kit);
 
 V.diary=function(){
   // EC members only read: the Abstract and the printed-register view.
-  if(!canWrite){DV.edit=DV.ny=null;if(DV.tab!=='register') DV.tab='abstract'}
+  const lock=isLocked(DV.year);
+  if(!canWrite||lock){DV.edit=DV.ny=null;if(DV.tab!=='register') DV.tab='abstract'}
   const y=DV.year,c=dcfg(y),R=rows_(y),dis=isAdmin?'':'disabled';
   const years=[...new Set([y,+today.slice(0,4),+today.slice(0,4)+1,...Object.values(diary).map(r=>r.y)])].sort();
-  const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>
-  <div class="seg dtabs">${[['abstract','📊 Abstract'],['list','🏘️ Societies & Members'],['offices','🏢 Offices & Employees'],['setup','📦 Stock & Rates'],['register','🖨️ View / PDF']].filter(([k])=>canWrite||k==='abstract'||k==='register').map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`;
+  const bar=`<div class="row"><label>Diary year<select data-dv="year">${years.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></label></div>${lock?`<p class="mu">🔒 ${y} is locked (view only).</p>`:''}
+  <div class="seg dtabs">${[['abstract','📊 Abstract'],['list','🏘️ Societies & Members'],['offices','🏢 Offices & Employees'],['setup','📦 Stock & Rates'],['register','🖨️ View / PDF']].filter(([k])=>canWrite&&!lock||k==='abstract'||k==='register').map(([k,l])=>`<button data-tab="${k}" class="${DV.tab===k?'on':''}">${l}</button>`).join('')}</div>`;
   const stock=stockOf(y,R);
 
   if(DV.tab==='abstract'){
@@ -220,7 +223,7 @@ document.addEventListener('click',async ev=>{
     else if(party){DV.edit={...filled(carrier().carry(drafts[party]||diary[party]))};render()}
     else if(collect){
       const r=rows_(DV.year).find(r=>r.id===collect);
-      ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';
+      ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:r.obal>0?'diary_old':'diary',m:r.id,p:r.n,a:r.obal>0?r.obal:r.bal>0?r.bal:''};location.hash='add';
     }
     else if(dact==='savecads'){
       t.disabled=true;
