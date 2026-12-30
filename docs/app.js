@@ -99,16 +99,18 @@ add(){
 },
 daybook(){
   const es=between(ui.from,ui.to);
+  // A diary receipt shows the society or member it came from.
+  const from=e=>{const r=diary[e.m];if(!r)return e.p;const n=`${r.n} (${r.t==='member'?officeName(r.sub):r.sub})`;return e.p===r.n||e.p===hname(e.h)?n:`${n} - ${e.p}`};
   let tot=[0,0,0,0];
   const vno={},cnt={};for(const e of all()){const y=+e.d.slice(0,4)-(+e.d.slice(5,7)<4),c=y+e.s;cnt[c]=(cnt[c]||0)+1;vno[e.id]=e.s+'-'+cnt[c]}
   const lines=es.map(e=>{const i=e.s==='R'?0:2;tot[i]+=num(e.c);tot[i+1]+=num(e.b);
     const v=[0,1,2,3].map(j=>j===i&&num(e.c)?fmt(e.c):j===i+1&&num(e.b)?fmt(e.b):'');
-    return [dmy(e.d),vno[e.id],esc(e.p),esc(hname(e.h)),...v,canWrite&&e.d>cfg.lock?`<button data-edit="${esc(e.id)}" aria-label="Edit">✎</button> <button data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:'']});
+    return [dmy(e.d),vno[e.id],esc(from(e)),esc(hname(e.h)),...v,canWrite&&e.d>cfg.lock?`<button data-edit="${esc(e.id)}" aria-label="Edit">✎</button> <button data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:'']});
   const op=cashAt(ui.from),cl=cashAt(ui.to,true);
-  sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank','Payment Cash','Payment Bank'],...es.map(e=>[dmy(e.d),vno[e.id],e.p,hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
+  sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank','Payment Cash','Payment Bank'],...es.map(e=>[dmy(e.d),vno[e.id],from(e),hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
   const dates=[...new Set(es.map(e=>e.d))];
   days=(dates.length?dates:[ui.to]).map(d=>{
-    const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{p:`${e.p} (${hname(e.h)})`,v}});
+    const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{p:`${from(e)} (${hname(e.h)})`,v}});
     return{date:dmy(d),list,t,op:cashAt(d),cl:cashAt(d,true)};
   });
   return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
