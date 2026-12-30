@@ -49,6 +49,8 @@ Heads added in Settings are shown to employees together as "Other". With encrypt
 
 `docs/audit/` is the audit app: https://connectcoops.sivapnlr80.workers.dev/AuditDesk. Visitors see only its first page. Roles `employee`, `viewer`, `editor` and `admin` can open it, each with their own audits only, kept in the Sheet's `Desk` tab. Never commit a society's data or a backup file here.
 
+`app.js`, `engine.js` and `format.js` read scans and make the reports; `desk.js` has the guided screens (typing receipts and payments, last year's report page by page). Tests: `node --test "tests/*.test.js"`.
+
 Reading photos and PDFs needs an Anthropic API key. In Cloudflare: Workers & Pages → connectcoops → Settings → Variables and Secrets → add a **Secret** named `ANTHROPIC_API_KEY`. `worker/index.js` uses it; the model is `AI_MODEL` in `wrangler.jsonc`. Limits: 20 requests a day for one person (none for admins), 600 for all (`DESK_AI_EACH`, `DESK_AI_ALL` in `Code.gs`).
 
 Without that key the free open models are used. Admins see their credits in Settings → AI usage: the worker reports each reading's credits, `deskUsed` in `Code.gs` adds them up. When the free credits are finished, the free Gemini tier reads if a **Secret** `GEMINI_API_KEY` is set (models: `GEMINI_MODEL` in `wrangler.jsonc`, tried in order). Google can use free-tier pages to improve its products. If a model changes, set its `rate` in `worker/index.js` from Cloudflare's price list.

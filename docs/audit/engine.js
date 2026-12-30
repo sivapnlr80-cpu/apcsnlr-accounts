@@ -7,21 +7,27 @@ const Engine = (() => {
   const dmy = d => /^\d{4}-\d\d-\d\d/.test(d || '') ? d.slice(0, 10).split('-').reverse().join('-') : (d || '');
   const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
   const clone = x => JSON.parse(JSON.stringify(x));
-  const TYPES = { income: 'Income', expense: 'Expense', liability: 'Liability', asset: 'Asset', bank: 'Bank account' };
+  const TYPES = { income: 'Income', expense: 'Expense', liability: 'Liability', asset: 'Asset', creditor: 'Sundry Creditor', debtor: 'Sundry Debtor', bank: 'Bank account' };
+  // The Balance Sheet side of a type, and the lines of a report that stand for all creditors or all debtors.
+  const SIDE = { liability: 'L', creditor: 'L', asset: 'A', debtor: 'A' }, PARTY = { L: /\bcreditors?\b|\bdue by\b/, A: /\bdebtors?\b|\bdue to\b/ };
   const amt = e => r2(num(e.cash) + num(e.bank));
 
   function guess(h) {
     const t = norm(h);
     if (/bank/.test(t) && !/(charge|interest|income|commission|loan)/.test(t)) return 'bank';
     if (/(interest|income|dividend|rent) (received|credited|from|on deposit)|misc.* income|^income/.test(t)) return 'income';
-    if (/creditor|share capital|deposit from|payable|advance from|director advance/.test(t)) return 'liability';
-    if (/debtor|furniture|building|machinery|vehicle purchase|receivable|investment/.test(t)) return 'asset';
+    if (/creditor|payable|advance from|director advance/.test(t)) return 'creditor';
+    if (/debtor|receivable/.test(t)) return 'debtor';
+    if (/share capital|deposit from/.test(t)) return 'liability';
+    if (/furniture|building|machinery|vehicle purchase|investment/.test(t)) return 'asset';
     if (/loan/.test(t)) return 'liability';
     if (/salar|wage|charge|station|printing|audit fee|travel|postage|telephone|electric|repair|maintenance|expense|allowance/.test(t)) return 'expense';
     return '';
   }
   const headOf = (a, name) => (a.heads || []).find(h => norm(h.name) === norm(name));
-  const typeOf = (a, name) => headOf(a, name)?.type || '';
+  // A sub-head has `parent`, the name of its head. It takes the type of that head and is counted in it.
+  const rootOf = (a, name) => { const h = headOf(a, name); return h?.parent ? headOf(a, h.parent) || h : h; };
+  const typeOf = (a, name) => rootOf(a, name)?.type || '';
   const sorted = pages => [...pages].sort((x, y) => (x.date || '9').localeCompare(y.date || '9') || (x.n ?? 0) - (y.n ?? 0));
   const real = pages => sorted(pages).filter(p => !p.adj);
 
@@ -34,19 +40,22 @@ const Engine = (() => {
   function books(st) {
     const heads = new Map();
     for (const p of sorted(st.pages)) for (const e of p.entries || []) {
-      const k = norm(e.head); if (!heads.has(k)) heads.set(k, { name: headOf(st.audit, e.head)?.name || e.head, r: 0, p: 0 });
-      const h = heads.get(k); h[e.side === 'R' ? 'r' : 'p'] = r2(h[e.side === 'R' ? 'r' : 'p'] + amt(e));
+      const own = headOf(st.audit, e.head), name = rootOf(st.audit, e.head)?.name || e.head, k = norm(name), f = e.side === 'R' ? 'r' : 'p'; if (!heads.has(k)) heads.set(k, { name, r: 0, p: 0 });
+      const h = heads.get(k); h[f] = r2(h[f] + amt(e));
+      if (own && norm(own.name) !== k) { h.subs = h.subs || new Map(); const q = h.subs.get(own.name) || { r: 0, p: 0 }; q[f] = r2(q[f] + amt(e)); h.subs.set(own.name, q); }
     }
     const rp = real(st.pages), open = rp.length ? num(rp[0].opening) : 0;
     let cash = open; for (const p of st.pages) { const s = sums(p); cash = r2(cash + s.rc - s.pc); }
     return { heads: [...heads.values()], open, close: cash };
   }
+  // The sub-heads inside a line of a statement: { subs: [{ name, amount }] }, or nothing.
+  const part = (m, f) => { const l = m ? [...m].map(([name, q]) => ({ name, amount: r2(f(q)) })).filter(x => x.amount) : []; return l.length ? { subs: l } : {}; };
   function receiptsPayments(st) {
     const b = books(st), R = [{ name: 'Opening cash balance', amount: b.open }], P = [];
     for (const h of b.heads) {
       const bank = typeOf(st.audit, h.name) === 'bank';
-      if (h.r) R.push({ name: h.name + (bank ? ' (withdrawal)' : ''), amount: h.r });
-      if (h.p) P.push({ name: h.name + (bank ? ' (remittance)' : ''), amount: h.p });
+      if (h.r) R.push({ name: h.name + (bank ? ' (withdrawal)' : ''), amount: h.r, ...part(h.subs, q => q.r) });
+      if (h.p) P.push({ name: h.name + (bank ? ' (remittance)' : ''), amount: h.p, ...part(h.subs, q => q.p) });
     }
     P.push({ name: 'Closing cash balance', amount: b.close });
     const t = l => r2(l.reduce((s, x) => s + x.amount, 0));
@@ -54,8 +63,9 @@ const Engine = (() => {
   }
   // movement per head, natural sign: credit positive (receipts and journal credits)
   function movements(st) {
-    const m = new Map(), add = (n, c) => { const k = norm(n); if (!m.has(k)) m.set(k, { name: headOf(st.audit, n)?.name || n, cr: 0 }); const x = m.get(k); x.cr = r2(x.cr + c); };
-    for (const h of books(st).heads) add(h.name, h.r - h.p);
+    const m = new Map(), add = (n, c) => { const own = headOf(st.audit, n), name = rootOf(st.audit, n)?.name || n, k = norm(name); if (!m.has(k)) m.set(k, { name, cr: 0 }); const x = m.get(k); x.cr = r2(x.cr + c); if (own && norm(own.name) !== k) sub(x, own.name, c); };
+    const sub = (x, n, c) => { x.subs = x.subs || new Map(); x.subs.set(n, { cr: r2((x.subs.get(n)?.cr || 0) + c) }); };
+    for (const h of books(st).heads) { add(h.name, h.r - h.p); if (h.subs) for (const [n, q] of h.subs) sub(m.get(norm(h.name)), n, q.r - q.p); }
     for (const j of st.audit.adj || []) { add(j.dr, -num(j.amount)); add(j.cr, num(j.amount)); }
     return [...m.values()];
   }
@@ -64,8 +74,8 @@ const Engine = (() => {
     const pv = (n, side) => { const q = prev.find(p => p.side === side && norm(p.name) === norm(n)); if (q) seen.add(q); return q ? num(q.amount) : null; };
     for (const m of movements(st)) {
       const t = typeOf(st.audit, m.name);
-      if (t === 'income' && m.cr) I.push({ name: m.name, amount: m.cr, prev: pv(m.name, 'I') });
-      if (t === 'expense' && m.cr) X.push({ name: m.name, amount: r2(-m.cr), prev: pv(m.name, 'E') });
+      if (t === 'income' && m.cr) I.push({ name: m.name, amount: m.cr, prev: pv(m.name, 'I'), ...part(m.subs, q => q.cr) });
+      if (t === 'expense' && m.cr) X.push({ name: m.name, amount: r2(-m.cr), prev: pv(m.name, 'E'), ...part(m.subs, q => -q.cr) });
     }
     for (const p of prev) if (!seen.has(p)) (p.side === 'I' ? I : X).push({ name: p.name, amount: 0, prev: num(p.amount) });
     const t = l => r2(l.reduce((s, x) => s + x.amount, 0));
@@ -75,20 +85,27 @@ const Engine = (() => {
   function balanceSheet(st) {
     const a = st.audit, prev = a.prev?.bs || [], rows = [], used = new Set(), mv = movements(st), ie = incomeExpenditure(st), b = books(st);
     const push = (side, group, name, open, close, kind) => rows.push({ side, group, name, open, close: r2(close), kind });
-    for (const p of prev) {
-      const kind = p.kind || 'other'; if (kind !== 'other') continue;
-      let move = 0;
-      for (const m of mv) {
-        const h = headOf(a, m.name), t = h?.type;
-        if ((t === 'liability' || t === 'asset' || !t) && !used.has(m) && norm(h?.bs || m.name) === norm(p.name)) { used.add(m); move += p.side === 'L' ? m.cr : -m.cr; }
-      }
-      push(p.side, p.group || (p.side === 'L' ? 'Liabilities' : 'Assets'), p.name, num(p.amount), num(p.amount) + move, 'other');
+    // Last year's items, each with this year's movement. `parts` are the persons inside one line for all creditors or debtors.
+    const items = prev.filter(p => (p.kind || 'other') === 'other').map(p => ({ p, move: 0, parts: [] }));
+    const all = Object.fromEntries(['L', 'A'].map(s => [s, items.find(x => x.p.side === s && PARTY[s].test(norm(x.p.name)))]));
+    for (const x of a.prev?.sched || []) all[x.side]?.parts.push({ name: x.name, open: num(x.amount), close: num(x.amount) });
+    for (const m of mv) {
+      const h = headOf(a, m.name), t = h?.type || '', s = SIDE[t], k = norm(h?.bs || m.name); if (t && !s) continue;
+      const same = items.filter(x => norm(x.p.name) === k); let it = same.find(x => x.p.side === s) || same[0], part = it && it === all[it.p.side] && norm(m.name) !== norm(it.p.name);
+      if (!it && s && all[s] && h.bs !== '-' && (t === 'creditor' || t === 'debtor' || all[s].parts.some(q => norm(q.name) === norm(m.name)))) { it = all[s]; part = true; }
+      if (!it) continue;
+      const c = it.p.side === 'L' ? m.cr : -m.cr; used.add(m); it.move = r2(it.move + c);
+      if (part) { const q = it.parts.find(q => norm(q.name) === norm(m.name)); q ? q.close = r2(q.close + c) : it.parts.push({ name: m.name, open: 0, close: r2(c) }); }
+    }
+    for (const { p, move, parts } of items) {
+      const open = num(p.amount), close = r2(open + move); push(p.side, p.group || (p.side === 'L' ? 'Liabilities' : 'Assets'), p.name, open, close, 'other'); const row = rows.at(-1);
+      row.party = PARTY[p.side].test(norm(p.name)) || PARTY[p.side].test(norm(p.group));
+      if (parts.length) { const l = f => r2(parts.reduce((s, q) => s + q[f], 0)), o = r2(open - l('open')), c = r2(close - l('close')); if (o || c) parts.push({ name: (a.prev.sched || []).some(x => x.side === p.side) ? 'Others, not in the list' : p.name, open: o, close: c }); row.parts = parts; }
     }
     for (const m of mv) {
       if (used.has(m) || !m.cr) continue;
       const t = typeOf(a, m.name);
-      if (t === 'liability') push('L', 'Current year movement', m.name, 0, m.cr, 'new');
-      else if (t === 'asset') push('A', 'Current year movement', m.name, 0, -m.cr, 'new');
+      if (SIDE[t]) { push(SIDE[t], 'Current year movement', m.name, 0, SIDE[t] === 'L' ? m.cr : -m.cr, 'new'); rows.at(-1).party = t === 'creditor' || t === 'debtor'; }
       else if (!t) push('L', 'Suspense (head not classified)', m.name, 0, m.cr, 'suspense');
     }
     const sur = prev.filter(p => p.kind === 'surplus').reduce((s, p) => s + (p.side === 'L' ? 1 : -1) * num(p.amount), 0);
@@ -105,6 +122,8 @@ const Engine = (() => {
     }
     const t = (s, f) => r2(rows.filter(r => r.side === s).reduce((n, r) => n + num(r[f]), 0));
     const o = { rows, totL: t('L', 'close'), totA: t('A', 'close'), openL: t('L', 'open'), openA: t('A', 'open'), partial: !prev.length };
+    const party = s => { const l = rows.filter(r => r.side === s && r.party).flatMap(r => r.parts || [r]).map(({ name, open, close }) => ({ name, open, close })), f = k => r2(l.reduce((n, r) => n + r[k], 0)); return { rows: l, open: f('open'), close: f('close') }; };
+    o.creditors = party('L'); o.debtors = party('A');
     o.diff = r2(o.totL - o.totA); return o;
   }
   const bankName = k => k.name + (k.last4 ? ' (..' + k.last4 + ')' : '');
@@ -132,7 +151,7 @@ const Engine = (() => {
     const a = st.audit, L = [], add = (id, sev, page, q, defect, extra) => L.push({ id, sev, page, q, defect, ...extra });
     const rp = real(st.pages);
     rp.forEach((p, i) => {
-      const s = sums(p), calc = r2(num(p.opening) + s.rc - s.pc), pg = 'p.' + p.page;
+      const s = sums(p), calc = r2(num(p.opening) + s.rc - s.pc), pg = p.typed ? p.page : 'p.' + p.page;
       // An amount of exactly the difference between the two Bank columns stands in the Cash column: it was read in the wrong column.
       const gapB = r2(s.rb - s.pb), low = gapB > 0 ? 'P' : 'R', at = gapB ? (p.entries || []).findIndex(e => e.side === low && !num(e.bank) && num(e.cash) === Math.abs(gapB)) : -1, hit = p.entries?.[at];
       const good = hit && p.closing != null && r2(calc + (low === 'P' ? 1 : -1) * num(hit.cash)) === num(p.closing);
@@ -151,7 +170,8 @@ const Engine = (() => {
     for (const p of st.pages) (p.issues || []).forEach((x, i) => add(`ai:${p.id}:${i}`, x.sev || 2, p.page, x.q, x.defect));
     for (const h of books(st).heads) if (!typeOf(a, h.name)) add('head:' + norm(h.name), 3, '', `What type of head is "${h.name}" (receipts ${fmt(h.r)}, payments ${fmt(h.p)})? This decides whether it goes to Income & Expenditure or the Balance Sheet.`, `Head "${h.name}" is not classified.`, { head: h.name });
 
-    const rec = reconcile(st);
+    // Totals of the whole year cannot be matched with single bank entries.
+    const rec = st.pages.some(p => p.whole) ? { lines: [], pool: [] } : reconcile(st);
     const lineText = x => `${bankName(x.bank)}, ${dmy(x.line.date)}, ${x.line.part || ''}, Rs. ${fmt(x.amount)} ${x.dr ? 'debit' : 'credit'}`;
     rec.lines.forEach((x, i) => {
       const id = `${norm(x.bank.name)}${x.bank.last4 || ''}:${x.line.date}:${x.amount}:${x.dr ? 'd' : 'c'}`;
@@ -195,7 +215,7 @@ const Engine = (() => {
   function steps(st) {
     const a = st.audit, sk = a.skip || {}, n = real(st.pages).length, all = n ? points(st) : [], open = all.filter(p => isOpen(a, p)), g = i => open.filter(p => p.group === i).length;
     const s = [
-      { k: 'cash', title: 'Upload the cash book', what: 'Take photos of every page, or upload the scanned PDF.', next: 'The app reads each page and lists receipts and payments by head.', done: n > 0, info: n ? n + ' pages read' : '' },
+      { k: 'cash', title: a.typing ? 'Finish the receipts and payments' : 'Enter the cash book', what: a.typing ? 'What you typed so far is kept. Go on from there.' : 'Scan the pages, or type the receipts and payments here.', next: 'Receipts & Payments, Income & Expenditure and the Balance Sheet are made from it.', done: n > 0 && !a.typing, info: real(st.pages).some(p => p.typed) ? 'Typed here' : n ? n + ' pages read' : '' },
       { k: 'bank', title: 'Upload the bank statements', what: 'Upload a statement for every account the society holds, for the full year.', next: 'Each bank entry is matched with the cash book. Anything that does not match becomes a point.', done: (a.banks || []).length > 0, skip: true, info: (a.banks || []).length ? a.banks.length + ' accounts read' : '' },
       { k: 'prev', title: "Upload last year's audit report", what: 'Upload every page of the full report: scanned PDF, photos, Word or Excel.', next: 'Its closing balances become this year\'s opening balances, and its layout becomes the format of this year\'s report.', done: (a.prev?.bs || []).length > 0, skip: true, info: (a.prev?.bs || []).length ? a.prev.bs.length + ' items read' : '' },
       { k: 'must', group: 1, title: 'Answer the points that change the totals', what: 'Tally errors, missing entries and unclassified heads, one at a time.', next: 'Each reply corrects the books, and the reports update at once.', done: n > 0 && !g(1), left: g(1) },
@@ -223,8 +243,9 @@ const Engine = (() => {
       case 'entry.del': { const [p] = ent(); p.entries.splice(o.i, 1); break; }
       case 'page.set': { const p = pg(o.page); need(['opening', 'closing', 'date', 'page'].includes(o.field), 'bad field'); if (o.field === 'date') need(/^\d{4}-\d\d-\d\d$/.test(o.value), 'date must be YYYY-MM-DD'); p[o.field] = o.field === 'opening' || o.field === 'closing' ? num(o.value) : String(o.value); break; }
       case 'page.adj': { need((o.entries || []).length && /^\d{4}-\d\d-\d\d$/.test(o.date || ''), 'date and entries needed'); const p = { id: 'adj' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), page: String(o.page || 'Not in book ' + dmy(o.date)), date: o.date, adj: true, n: 999, entries: o.entries.map(cleanEntry), issues: [] }; st.pages.push(p); touched.push(p.id); o.entries.forEach(e => { if (!headOf(a, e.head)) setHead(a, e.head, e.type || guess(e.head)); }); break; }
-      case 'head.type': need(TYPES[o.type], 'bad type'); setHead(a, o.head, o.type, o.bs); break;
-      case 'head.rename': { need(o.from && String(o.to || '').trim(), 'names needed'); const f = headOf(a, o.from), t = headOf(a, o.to); for (const p of st.pages) for (const e of p.entries || []) if (norm(e.head) === norm(o.from)) { e.head = String(o.to).trim(); touched.push(p.id); } if (f && !t) f.name = String(o.to).trim(); else if (f && f !== t) a.heads = a.heads.filter(h => h !== f); break; }
+      case 'head.type': need(TYPES[o.type], 'bad type'); setHead(a, rootOf(a, o.head)?.name || o.head, o.type, o.bs); break;
+      case 'head.new': { const n = String(o.name || '').trim().slice(0, 120); need(n, 'Write the name of the new head'); need(!headOf(a, n), `"${n}" is already in the list of heads`); if (o.parent) { const q = headOf(a, o.parent); need(q, 'The main head was not found'); need(!q.parent, 'A sub-head cannot have its own sub-heads'); setHead(a, n).parent = q.name; } else { need(TYPES[o.type], 'Choose the type of the new head'); setHead(a, n, o.type); } break; }
+      case 'head.rename': { need(o.from && String(o.to || '').trim(), 'names needed'); const f = headOf(a, o.from), t = headOf(a, o.to), to = String(o.to).trim(); need(!(f && t?.parent && norm(t.parent) === norm(f.name)), 'A head cannot be moved into its own sub-head'); if (f && t && t !== f && t.parent) need(!a.heads.some(h => h.parent && norm(h.parent) === norm(f.name)), 'This head has sub-heads. Move it to a main head'); for (const h of a.heads || []) if (h.parent && norm(h.parent) === norm(o.from)) h.parent = t?.name || to; for (const j of a.adj || []) for (const k of ['dr', 'cr']) if (norm(j[k]) === norm(o.from)) j[k] = to; for (const p of st.pages) for (const e of p.entries || []) if (norm(e.head) === norm(o.from)) { e.head = String(o.to).trim(); touched.push(p.id); } if (f && !t) f.name = String(o.to).trim(); else if (f && f !== t) a.heads = a.heads.filter(h => h !== f); break; }
       case 'bank.set': { const k = (a.banks || []).find(k => norm(bankName(k)) === norm(o.bank) || (o.bank && String(k.last4) === String(o.bank))); need(k && ['name', 'opening', 'closing'].includes(o.field), 'bank not found'); k[o.field] = o.field === 'name' ? String(o.value) : num(o.value); break; }
       case 'adj.add': { need(o.dr && o.cr && num(o.amount) > 0, 'dr, cr and amount needed'); const known = n => headOf(a, n) || (a.prev?.bs || []).some(p => norm(p.name) === norm(n)); if (!known(o.dr)) setHead(a, o.dr, o.drType || guess(o.dr)); else if (o.drType && !typeOf(a, o.dr)) setHead(a, o.dr, o.drType); if (!known(o.cr)) setHead(a, o.cr, o.crType || guess(o.cr)); else if (o.crType && !typeOf(a, o.cr)) setHead(a, o.cr, o.crType); a.adj = a.adj || []; a.adj.push({ id: 'j' + Math.random().toString(36).slice(2, 8), dr: String(o.dr), cr: String(o.cr), amount: num(o.amount), note: String(o.note || '') }); break; }
       case 'adj.del': a.adj = (a.adj || []).filter(j => j.id !== o.id); break;
@@ -245,6 +266,7 @@ const Engine = (() => {
       case 'page.set': return `p.${p?.page}: ${o.field} ${v(p?.[o.field])} → ${v(o.value)}`;
       case 'page.adj': return `New entry ${dmy(o.date)}: ` + (o.entries || []).map(en).join('; ');
       case 'head.type': return `"${o.head}" → ${TYPES[o.type] || o.type}${o.bs ? ', Balance Sheet item: ' + o.bs : ''}`;
+      case 'head.new': return o.parent ? `New sub-head "${o.name}" under "${o.parent}"` : `New head "${o.name}", ${TYPES[o.type] || o.type}`;
       case 'head.rename': return `Head name: "${o.from}" → "${o.to}"`;
       case 'bank.set': return `${o.bank}: ${o.field} → ${v(o.value)}`;
       case 'adj.add': return `Journal: Dr ${o.dr}, Cr ${o.cr}, ${fmt(o.amount)}`;
@@ -254,6 +276,6 @@ const Engine = (() => {
       default: return String(o.op);
     }
   }
-  return { norm, num, r2, fmt, dmy, days, clone, TYPES, amt, guess, headOf, typeOf, sorted, real, sums, books, receiptsPayments, movements, incomeExpenditure, balanceSheet, bankName, reconcile, points, steps, isOpen, apply, describe, setHead, cleanEntry };
+  return { norm, num, r2, fmt, dmy, days, clone, TYPES, SIDE, amt, guess, headOf, rootOf, typeOf, sorted, real, sums, books, receiptsPayments, movements, incomeExpenditure, balanceSheet, bankName, reconcile, points, steps, isOpen, apply, describe, setHead, cleanEntry };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

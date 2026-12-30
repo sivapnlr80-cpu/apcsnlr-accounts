@@ -23,6 +23,7 @@ const Format = (() => {
     list('i_', ie.I, 'amount', 'Income this year'); list('x_', ie.X, 'amount', 'Expenditure this year'); add('i_total', 'Total income', ie.totI); add('x_total', 'Total expenditure', ie.totX);
     add('result', ie.surplus < 0 ? 'Deficit for the year' : 'Surplus for the year', Math.abs(ie.surplus)); add('ie_grand', 'Income and Expenditure account grand total, both sides', Math.max(ie.totI, ie.totX));
     for (const [s, n] of [['L', 'liability'], ['A', 'asset']]) { const rs = bs.rows.filter(r => r.side === s); list(s.toLowerCase() + '_', rs, 'close', `Balance Sheet ${n} this year`); list(s.toLowerCase() + 'o_', rs, 'open', `Balance Sheet ${n} last year`); }
+    for (const [k, n, o] of [['creditor', 'Sundry Creditors', bs.creditors], ['debtor', 'Sundry Debtors', bs.debtors]]) { add(k + 's_this', n + ' total this year', o.close); add(k + 's_last', n + ' total last year', o.open); }
     add('l_total', 'Balance Sheet total this year', bs.totL); add('lo_total', 'Balance Sheet total last year', bs.openL);
     const def = Object.values(a.answers || {}).filter(x => x.status === 'defect'); add('defects', 'Number of defects', String(def.length)); def.forEach((x, i) => add('d' + (i + 1), 'Defect', x.defect));
     return F;
@@ -58,7 +59,9 @@ const Format = (() => {
       const text = v instanceof Date ? [String(v.getUTCDate()).padStart(2, '0'), String(v.getUTCMonth() + 1).padStart(2, '0'), v.getUTCFullYear()].join('-') : v.richText ? v.richText.map(r => r.text).join('') : typeof v === 'object' ? c.text : String(v);
       if (text.trim()) units.push({ id: id++, at: `${ws.name}!${c.address}`, text, c, num: typeof v === 'number', date: v instanceof Date });
     })));
-    return { kind: 'xlsx', units, save: async (get) => {
+    // For reading: every cell with what it shows, also the results of formulas.
+    const lines = [], calc = []; wb.eachSheet(ws => ws.eachRow(row => row.eachCell(c => { if (c.isMerged && c.master !== c) return; let v = c.formula || c.sharedFormula ? c.result : c.value; if (v?.richText) v = v.richText.map(r => r.text).join(''); if (v instanceof Date) v = v.toISOString().slice(0, 10); if (typeof v === 'number') v = Math.round(v * 100) / 100; if (v?.text) v = v.text; if (v == null || typeof v === 'object' || !String(v).trim()) return; lines.push(`[${ws.name}!${c.address}] ${v}`); if (c.formula || c.sharedFormula) calc.push({ at: `${ws.name}!${c.address}`, v }); })));
+    return { kind: 'xlsx', units, lines, calc, save: async (get) => {
       for (const u of units) { const g = get(u);
         if (g.text !== u.text) { const n = g.text.replace(/[,\s]/g, ''), neg = /^\(.*\)$/.test(n), d = g.text.match(/^(\d\d)-(\d\d)-(\d{4})$/); u.c.value = u.date && d ? new Date(Date.UTC(+d[3], d[2] - 1, +d[1])) : /^\(?-?\d+(\.\d+)?\)?$/.test(n) && !/^20\d\d$/.test(n) ? (neg ? -1 : 1) * parseFloat(n.replace(/[()]/g, '')) : g.text; }
         if (g.flag) u.c.style = { ...u.c.style, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } } };
@@ -87,7 +90,7 @@ const Format = (() => {
   }
   function openScan(pages, shapes = []) {
     const units = [], out = []; let id = 0, T = 0;
-    const unit = (at, text) => { const u = { id: id++, at, text }; units.push(u); return u; };
+    const unit = (at, text) => { const u = { id: id++, at, text, pg: out.length }; units.push(u); return u; };
     pages.forEach(bl => out.push(bl.flatMap(b => {
       if (b.t === 'table') { T++; const g = grid(b), plain = !b.w && !b.al; g.rows.forEach((r, y) => r.forEach(o => { if (String(o.x).trim()) o.u = unit(`T${T} r${y + 1} c${o.c + 1}`, String(o.x)); if (plain && (!y || /total/i.test(r.map(q => q.x).join(' ')))) o.b = 1; })); return [{ ...b, t: 'table', g }]; }
       const text = String(b.x || ''); if (!text.trim()) return []; const h = b.t === 'h'; return [{ ...b, t: 'p', b: b.b || h, al: b.al || (h ? 'c' : 'j'), sz: b.sz || (h ? 13 : 11.5), u: unit(h || (b.al === 'c' && b.b) ? 'heading' : '', text), line: b.u }];
@@ -112,7 +115,7 @@ const Format = (() => {
     const gap = (b, f) => b.gap ? `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${Math.round(b.gap * 240 * f)}" w:lineRule="exact"/></w:pPr></w:p>` : '';
     const small = '<w:spacing w:before="0" w:after="0" w:line="60" w:lineRule="exact"/>';
     return { kind: 'scan', units, blocks: out,
-      html: cell => out.map((o, k) => `<div class="sheet${paper(k).land ? ' land' : ''}">${o.map(b => { const top = b.gap ? `margin-top:${b.gap}em;` : ''; if (b.t !== 'table') return `<p style="${top}margin-bottom:.3em;margin-left:${b.in || 0}%;text-align:${b.al === 'j' ? 'justify' : ALIGN[b.al]};font-size:${b.sz / 12}em;${b.b ? 'font-weight:700;' : ''}${b.i ? 'font-style:italic;' : ''}${b.line ? 'text-decoration:underline;' : ''}">${cell(b.u)}</p>`; return `<table class="bd-${b.bd || 'all'}" style="${top}font-size:${tab(b) / 12}em"><colgroup>${b.g.w.map(v => `<col style="width:${v * 100}%">`).join('')}</colgroup>${b.g.rows.map(r => `<tr>${r.map(q => `<td${q.s > 1 ? ` colspan="${q.s}"` : ''}${q.v > 1 ? ` rowspan="${q.v}"` : ''} style="text-align:${ALIGN[sideOf(b, q, q.u ? q.u.text : '')]};${q.b ? 'font-weight:700' : ''}">${q.u ? cell(q.u) : ''}</td>`).join('')}</tr>`).join('')}</table>`; }).join('')}</div>`).join(''),
+      html: (cell, only) => out.map((o, k) => only != null && k !== only ? '' : `<div class="sheet${paper(k).land ? ' land' : ''}">${o.map(b => { const top = b.gap ? `margin-top:${b.gap}em;` : ''; if (b.t !== 'table') return `<p style="${top}margin-bottom:.3em;margin-left:${b.in || 0}%;text-align:${b.al === 'j' ? 'justify' : ALIGN[b.al]};font-size:${b.sz / 12}em;${b.b ? 'font-weight:700;' : ''}${b.i ? 'font-style:italic;' : ''}${b.line ? 'text-decoration:underline;' : ''}">${cell(b.u)}</p>`; return `<table class="bd-${b.bd || 'all'}" style="${top}font-size:${tab(b) / 12}em"><colgroup>${b.g.w.map(v => `<col style="width:${v * 100}%">`).join('')}</colgroup>${b.g.rows.map(r => `<tr>${r.map(q => `<td${q.s > 1 ? ` colspan="${q.s}"` : ''}${q.v > 1 ? ` rowspan="${q.v}"` : ''} style="text-align:${ALIGN[sideOf(b, q, q.u ? q.u.text : '')]};${q.b ? 'font-weight:700' : ''}">${q.u ? cell(q.u) : ''}</td>`).join('')}</tr>`).join('')}</table>`; }).join('')}</div>`).join(''),
       save: async (get) => {
       const body = out.map((o, k) => {
         const p = paper(k), W0 = p.w - 2 * M, f = fit(o, p, get), last = k === out.length - 1, sect = `<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="${p.w}" w:h="${p.h}"${p.land ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${M}" w:right="${M}" w:bottom="${M}" w:left="${M}" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr>`;
@@ -125,8 +128,8 @@ const Format = (() => {
     } };
   }
   // This year's items that last year's format has no place for.
-  function unplaced(st, vals) {
-    const F = facts(st), used = new Set(Object.values(vals.set).flatMap(t => [...String(t).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(m => m[1])));
+  function unplaced(st, vals, typed = {}) {
+    const F = facts(st), used = new Set([...Object.values(vals.set), ...Object.values(typed)].flatMap(t => [...String(t).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(m => m[1])));
     return Object.entries(F).filter(([k, x]) => /^[rpixla]_(?!total$)/.test(k) && !used.has(k) && Engine.num(x.v.replace(/[()]/g, ''))).map(([, x]) => x);
   }
   // The final text of one unit. vals: {set:{id:text}, keep:{id:1}, why:{id:reason}}, typed: {id:text}
@@ -134,10 +137,11 @@ const Format = (() => {
     const F = facts(st), to = startOf(st.audit.year), from = startOf(st.audit.prev?.year) || to - 1, sh = t => shift(t, from, to);
     return u => {
       const base = sh(u.text), T = typed[u.id], S = vals.set[u.id];
-      if (T != null) return { text: T, typed: true };
+      if (T != null) return { text: fill(T, F), typed: true };
       if (S != null) { const text = fill(S, F), old = figures(base), bad = figures(S).some(x => !old.includes(x)) || text.includes('[?]'); return { text, flag: bad || !!vals.why[u.id], why: vals.why[u.id] || (bad ? 'Check this figure' : '') }; }
       const why = vals.why[u.id]; if (why) return { text: base, flag: true, why };
       const left = figures(base).filter(x => !/^20\d\d$/.test(x)).length && !vals.keep[u.id];
+      if (u.date && !vals.keep[u.id]) return { text: base, shiftOnly: true, shift: sh, flag: true, why: 'Date from last year' };
       return { text: base, shiftOnly: true, shift: sh, flag: !!left, why: left ? 'Figure from last year, not matched' : '' };
     };
   }
