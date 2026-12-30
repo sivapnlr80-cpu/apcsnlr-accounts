@@ -58,17 +58,17 @@ function setMode(m) {
 }
 
 // ---------- views
-const TT = { steps, points, upload, type: () => desk.type(), reports, data };
+const TT = { steps, points, upload, heads: () => desk.lastYear(), type: () => desk.type(), reports, data };
 function draw() {
   if (mode === 'far') return; // pages may still be read here while the other menu is open
-  document.querySelectorAll('#tabs [data-v]').forEach(b => { b.dataset.v === (view === 'type' ? 'upload' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  document.querySelectorAll('#tabs [data-v]').forEach(b => { b.dataset.v === (view === 'type' || view === 'heads' ? 'upload' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   const pk = $('pick'), badge = st && st.pages.length ? E.points(st).filter(p => E.isOpen(st.audit, p)).length : 0;
   document.querySelector('#tabs [data-v=points] i')?.remove(); if (badge) document.querySelector('#tabs [data-v=points]').insertAdjacentHTML('beforeend', `<i aria-label="${badge} open">${badge}</i>`);
   pk.innerHTML = list.map(a => `<option value="${esc(a.id)}">${esc(a.name)} ${esc(a.year)}</option>`).join('') || '<option>No audits yet</option>'; if (cur) pk.value = cur;
   if (making || (!cur && !note)) { main.dataset.view = 'new'; return newForm(); }
   if (!st) { main.innerHTML = `<p class="mut">${esc(note || 'Loading...')}</p>`; return; }
   main.dataset.view = view; TT[view]();
-  if (view === 'steps' || view === 'type' || (view === 'reports' && rep === 'fr')) return;
+  if (view === 'steps' || view === 'type' || view === 'heads' || (view === 'reports' && (rep === 'fr' || rep === 'ly'))) return;
   const n = E.steps(st).find(s => s.now), at = pageOf(n.k);
   const h = document.createElement('div'); h.className = 'hint'; h.innerHTML = `<div><b>Step ${n.no} of 8:</b> ${esc(n.title)}</div><button>${at === view ? 'All steps' : 'Go there'}</button>`; h.querySelector('button').onclick = () => { if (n.k === 'format') rep = 'fr'; go(at === view ? 'steps' : at); }; main.prepend(h);
 }
@@ -79,13 +79,13 @@ function steps() {
   const s = E.steps(st), now = s.find(x => x.now), act = { bank: 'Upload statements', prev: "Upload last year's report", must: 'Answer the points', explain: 'Answer the points', year: 'Add year-end entries', format: 'Prepare the report', report: 'Open the reports' };
   const open = st.pages.length ? E.points(st).filter(p => E.isOpen(st.audit, p)).length : 0, rp = st.pages.length ? E.receiptsPayments(st) : null, ie = rp && E.incomeExpenditure(st);
   const tile = (go, big, t, c = '') => `<button class="${c}" data-tile="${go}"><b>${big}</b>${t}</button>`;
-  const done = s.filter(x => x.done && !x.skipped).length, two = now.k === 'cash' && !st.audit.typing;
-  const opts = two ? `<div class="opts"><button data-up><b>${icon('upload')}Scan the pages</b><span>Photos or a PDF. The app reads them for you.</span></button><button data-ty><b>${icon('data')}Type them here</b><span>No scan needed. Choose a head, write the amount.</span></button></div>` : `<div class="row" style="margin-top:18px"><button class="go" data-go="${now.k}">${now.k === 'cash' ? 'Go on typing' : act[now.k]}</button>${now.skip ? `<button data-skip="${now.k}">Do this later</button>` : ''}</div>`;
+  const done = s.filter(x => x.done && !x.skipped).length, two = now.k === 'cash' && !st.audit.typing, known = two && anyHeads();
+  const opts = two ? `<div class="opts"><button data-up><b>${icon('upload')}Scan the pages</b><span>Photos or a PDF. The app reads them for you.</span></button><button data-ty><b>${icon('data')}Type them here</b><span>${known ? "The heads of last year's report are ready. Write only the amounts." : 'No scan needed. Choose a head, write the amount.'}</span></button>${known ? '' : `<button data-up><b>${icon('prev')}Start with last year's report</b><span>The app reads its heads. Then you write only the amounts.</span></button>`}</div>` : `<div class="row" style="margin-top:18px"><button class="go" data-go="${now.k}">${now.k === 'cash' ? 'Go on typing' : act[now.k]}</button>${now.skip ? `<button data-skip="${now.k}">Do this later</button>` : ''}</div>`;
   main.innerHTML = `<div class="path eight" role="group" aria-label="All steps">${s.map(x => `<button data-go="${x.k}" ${x.now ? 'aria-current="step"' : ''} class="${x.done && !x.skipped ? 'd' : ''}" title="${esc(x.title)}"><i>${x.done && !x.skipped ? '&#10003;' : x.no}</i><span>${SHORT[x.k]}</span></button>`).join('')}</div>
   <section class="now pop${two ? ' ways' : ''}"><img src="ledger.svg" alt=""><div>Step ${now.no} of 8${done ? `, ${done} done` : ''}</div><h2>${esc(now.title)}</h2>${now.left ? `<p><b>${now.left} left</b></p>` : ''}<p>${esc(now.what)}</p>${opts}<p class="next">Next: ${esc(now.next)}</p></section>
   ${rp ? `<div class="sum">${tile('rp', E.fmt(rp.totR).replace('.00', ''), 'Total receipts, Rs.')}${tile('ie', E.fmt(Math.abs(ie.surplus)).replace('.00', ''), (ie.surplus < 0 ? 'Deficit' : 'Surplus') + ' so far, Rs.', ie.surplus < 0 ? 'neg' : '')}${tile('points', open, 'Points waiting for a reply')}${tile('df', defects().length, 'Items in the defect sheet')}</div>` : ''}
   ${rp && ie.X.length ? `<details class="charts"><summary>See where the money went</summary><div class="cols2">${bars('Where the money was spent', ie.X.map(x => [x.name, x.amount]))}${bars('Bank balances at the year end', (st.audit.banks || []).map(b => [E.bankName(b), E.num(b.closing)]), 'bk')}</div></details>` : ''}`;
-  main.querySelectorAll('[data-up]').forEach(b => b.onclick = () => go('upload')); main.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => go('type'));
+  main.querySelectorAll('[data-up]').forEach(b => b.onclick = () => go('upload')); main.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => go(known ? 'heads' : 'type'));
   main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { if (b.dataset.go === 'format') rep = 'fr'; go(pageOf(b.dataset.go)); });
   main.querySelectorAll('[data-tile]').forEach(b => b.onclick = () => { if (b.dataset.tile === 'points') return go('points'); rep = b.dataset.tile; go('reports'); });
   main.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => change(z => { z.audit.skip = { ...(z.audit.skip || {}), [b.dataset.skip]: true }; }, 'Left for later'));
@@ -247,10 +247,11 @@ function upload() {
   ${MAN() ? '<div class="box"><b>Free reading</b><p style="margin:6px 0 0">Your own Claude or Gemini chat reads the pages; a free account is enough. For every few pages, this app gives you the instructions to copy, and you paste the answer back here.</p>' + (SITE?.auto?.() ? '<button id="swap" style="margin-top:12px">Use the free automatic reading</button>' : '') + '</div>' : sample?.open ? `<div class="box"><b>Free automatic reading</b><p style="margin:6px 0 12px">No key and no payment. All users share one daily limit, and an employee can read up to 20 pages of it. It starts again at 5:30 am. Check every name and figure: this reader can put in a wrong name.</p><div class="row" style="align-items:end"><label>The cash book is written in<select id="lang"><option value="en">English</option><option value="te" ${a.lang === 'te' ? 'selected' : ''}>Telugu</option></select></label><button id="swap">Use my own chat</button></div>${a.lang === 'te' ? '<p style="margin:12px 0 0">Telugu reading is weaker, so every entry is marked for checking. Your own Claude or Gemini chat may read it better.</p>' : ''}</div>` : ''}
   <div class="ups">${card('cash', 'Cash book', 'Photos or a scanned PDF of every page. Telugu pages are entered in English.', some(E.real(st.pages).length, 'page', 'pages'))}${card('bank', 'Bank statements', 'Photo, PDF or Excel. Every account, for the full year.', some((a.banks || []).length, 'account', 'accounts'))}${card('prev', "Last year's audit report", 'The full report: scanned PDF, photos, Word or Excel. The new report follows its format.', some((a.prev?.bs || []).length, 'item', 'items'))}</div>
   <button id="ty" class="wide"><b>No scan? Type the receipts and payments here</b><span>${st.pages.some(p => p.typed) ? 'Open what you typed, and change or add to it.' : 'Totals of the year or day by day. No photos needed.'}</span></button>
+  ${anyHeads() ? '<button id="hds" class="wide"><b>Heads in last year\'s report</b><span>See them, and write this year\'s amounts.</span></button>' : ''}
   <div id="jobs"></div><p class="small mut">Photos are not saved, only the figures read from them. ${MAN() ? 'You send the pages to the chat service yourself, and its own daily limits apply. In its settings, turn off the use of your chats for training.' : sample?.open ? 'Pages are read by open AI models on Cloudflare, where this website runs.' + (sample.backup ? ' When the free credits of the day are finished, pages go to Google Gemini instead; on its free service Google can use them to improve its products.' : '') : SITE ? 'Pages are sent to the Claude AI service to be read, up to 20 requests a day for each employee.' : 'Claude reads each page and this counts towards your Claude usage.'} Do not upload pages that show Aadhaar numbers.</p>`;
   main.querySelectorAll('[data-drop]').forEach(d => { d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over'); d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const fs = [...e.dataTransfer.files]; if (fs.length && !d.querySelector('input').disabled) take(d.dataset.drop, fs); }; });
   main.querySelectorAll('input[type=file]').forEach(i => i.onchange = () => { const fs = [...i.files]; i.value = ''; if (fs.length) take(i.dataset.k, fs); });
-  $('ty').onclick = () => go('type');
+  $('ty').onclick = () => go('type'); if ($('hds')) $('hds').onclick = () => go('heads');
   if ($('lang')) $('lang').onchange = e => { st.audit.lang = e.target.value; save(); draw(); };
   if ($('swap')) $('swap').onclick = async () => { if (running) return say('Wait until the reading stops'); const left = jobs.some(j => j.s !== 'ok'); jobs = jobs.filter(j => j.s === 'ok'); sample = await SITE.chat(!MAN()); limits = await sample.limits(); draw(); if (left) say('Choose the files that are not read yet again'); };
   drawJobs();
@@ -298,7 +299,10 @@ async function take(kind, files) {
   drawJobs(); pump();
 }
 let running = 0;
-function pump() { drawJobs(); while (running < (MAN() ? 1 : 2)) { const j = jobs.find(j => j.s === 'wait'); if (!j) return; running++; j.s = 'run'; j.msg = 'Reading...'; read(j).finally(() => { running--; pump(); }); } }
+function pump() { drawJobs(); while (running < (MAN() ? 1 : 2)) { const j = jobs.find(j => j.s === 'wait'); if (!j) return; running++; j.s = 'run'; j.msg = 'Reading...'; read(j).finally(() => { running--; pump(); showHeads(); }); } }
+// When last year's report is read, its heads are shown at once.
+function showHeads() { const l = jobs.filter(j => j.kind === 'prev' && !j.shown); if (!l.length || view !== 'upload' || mode === 'far' || jobs.some(j => j.s !== 'ok') || !anyHeads()) return; l.forEach(j => { j.shown = 1; }); go('heads'); }
+const anyHeads = () => { const l = Desk.lastHeads(st); return l.R.length + l.P.length + l.B.length > 0; };
 
 const SHAPES = {
   cash: () => `This is one opening of a handwritten cash book of an Indian cooperative society (${st.audit.name}, ${st.audit.year}). If there are two images, they are the left (receipts) and right (payments) halves of the same opening and overlap in the middle; do not count an entry twice. Read it exactly as written; do not correct it. The book may be in Telugu, in English or in both: give every head and particular in English. Translate a Telugu ledger head into the usual English account head (జీతాలు = Salaries & wages, ప్రయాణ ఖర్చులు = T.A. charges, స్టేషనరీ = Printing & stationery) and always use the same English head for the same Telugu head. Write names of people and places in English letters, and Telugu digits as 0-9.
@@ -309,8 +313,8 @@ issues: only problems visible on this page that need the auditor's answer: overw
 If the page has no transactions, return "pages":[] and nothing else.`,
   bank: () => `These are bank statement pages of an Indian cooperative society for ${st.audit.year}. Reply with only JSON: {"banks":[{"name":"bank and branch","last4":"last four digits of the account number only","opening":0,"closing":0,"lines":[{"date":"YYYY-MM-DD","part":"","dr":0,"cr":0}]}]}
 dr = debit (withdrawal), cr = credit (deposit). Give names and particulars in English, also when the page is in Telugu. Leave opening and brought-forward rows out of lines. If a statement shows no entries, closing equals opening. If this part shows only the middle of a statement, use null for the balance you cannot see. Never return a full account number.`,
-  prev: j => `These are pages of last year's audit report of an Indian cooperative society. Extract the closing Balance Sheet and the Income & Expenditure (or Profit & Loss) account of that year only, not its previous-year column. Reply with only JSON: {"year":"2024-25","bs":[{"side":"L","group":"","name":"","amount":0,"kind":"other"}],"ie":[{"side":"I","name":"","amount":0}],"sched":[{"side":"L","name":"","amount":0}],"map":[{"head":"","bs":""}]}
-bs side: L = liabilities, A = assets. Give the lowest-level items, never totals as well. kind: cash = cash on hand; bank = bank balances; surplus = accumulated profit, loss, surplus or deficit including the year's own, also when it is printed as a difference between assets and liabilities (give a minus amount with side L when it is taken away from the liabilities); other = the rest. ie side: I or E; leave out the balancing surplus or deficit. map: for each of these current-year heads that continues a Balance Sheet item, give that item's exact name: ${(st.audit.heads || []).map(h => h.name).join('; ')}. Take bs only from the Balance Sheet itself, never again from its schedules or annexures. sched: the persons or items with their closing balances from the list of Sundry Creditors, adjusting heads "due by" the society (side L), and of Sundry Debtors, adjusting heads "due to" the society (side A); empty if the report has no such list. If the report is in Telugu, give the names in bs and ie in English. If the pages hold neither statement, return empty lists.${j.text ? '' : `
+  prev: j => `These are pages of last year's audit report of an Indian cooperative society. Extract the closing Balance Sheet, the Income & Expenditure (or Profit & Loss) account and the Receipts & Payments account of that year only, not its previous-year column. Reply with only JSON: {"year":"2024-25","bs":[{"side":"L","group":"","name":"","amount":0,"kind":"other"}],"ie":[{"side":"I","name":"","amount":0}],"rp":[{"side":"R","name":"","amount":0,"bs":""}],"sched":[{"side":"L","name":"","amount":0}],"map":[{"head":"","bs":""}]}
+bs side: L = liabilities, A = assets. Give the lowest-level items, never totals as well. kind: cash = cash on hand; bank = bank balances; surplus = accumulated profit, loss, surplus or deficit including the year's own, also when it is printed as a difference between assets and liabilities (give a minus amount with side L when it is taken away from the liabilities); other = the rest. ie side: I or E; leave out the balancing surplus or deficit, and the profit or loss of earlier years. rp: every head of the Receipts & Payments account with its amount for the year; side R = receipts, P = payments; name = the account head without "To" or "By"; leave out opening and closing balances and totals; bs = the exact name of the Balance Sheet item that the head changes (deposits, loans, share capital, advances), else ""; empty if the pages have no such account, never made up from the other statements. map: for each of these current-year heads that continues a Balance Sheet item, give that item's exact name: ${(st.audit.heads || []).map(h => h.name).join('; ')}. Take bs only from the Balance Sheet itself, never again from its schedules or annexures. sched: the persons or items with their closing balances from the list of Sundry Creditors, adjusting heads "due by" the society (side L), and of Sundry Debtors, adjusting heads "due to" the society (side A); empty if the report has no such list. If the report is in Telugu, give the names in bs, ie and rp in English. If the pages hold none of these statements, return empty lists.${j.text ? '' : `
 Also add "blocks": the whole printed page copied out from top to bottom, word for word and with its layout, so that the same page can be made again: [{"t":"p","x":"text","al":"c","b":1,"u":1,"sz":14,"in":0,"gap":1},{"t":"table","w":[8,52,20,20],"al":["c","l","r","r"],"bd":"all","sz":11,"gap":1,"rows":[["Sl.No.",{"x":"Particulars","b":1,"al":"c"},"",""],[{"x":"Total","s":2,"b":1},"100.00","100.00"]]}]
 Paragraph: al = l, c, r or j (justified) as printed; b, i, u = 1 only when bold, italic, underlined; sz = letter size in points, judged against the page (typed body text is usually 11 to 13); in = left indent in percent of the text width; gap = blank lines above it. One "p" for each printed paragraph or separate line.
 Table: w = the width of each column in percent, measured on the page; al = the alignment of each column; bd = the ruled lines: all, none, rows (horizontal only) or outer; sz, gap as above. A cell is plain text, or {"x","s","v","b","al"} with s = columns merged, v = rows merged. Leave out the cells hidden under a merged one; write "" for an empty cell. Text set in columns without lines, such as "label : value" lists or signature names side by side, is a table with bd "none".
@@ -325,7 +329,7 @@ async function read(j) {
     if (j.kind !== 'prev') j.s = 'ok'; j[j.kind] = 1;
     if (j.kind === 'cash') { const ps = Array.isArray(r.pages) ? r.pages : []; if (!ps.length) j.msg = 'No transactions'; let n = 0, here = 0; for (const p of ps) { j.imgs = j.view ? (p.src >= j.from && p.src <= j.to ? await j.view(p.src).catch(() => null) : null) : imgs; const x = tidy(p); const old = st.pages.find(q => !q.adj && E.norm(q.page) === E.norm(x.page) && q.date === x.date); if (old) { if (ps.length === 1) { j.s = 'dup'; j.page = x; j.old = old.id; j.msg = `Page ${x.page} is already here`; } else here++; } else { addPage(x, j); n += x.entries.length; } } if (j.s === 'ok' && ps.length) j.msg = `Page ${ps.map(p => p.page).join(', ')}: ${n} entries${here ? `, ${here} already here and left as they were` : ''}`; }
     if (j.kind === 'bank') { const bs = (Array.isArray(r.banks) ? r.banks : []).filter(b => b && b.name); change(s => { for (const b of bs) mergeBank(s.audit, b); }); j.msg = bs.length ? bs.map(b => `${b.name}: ${(b.lines || []).length} entries`).join(', ') : 'No statement found'; }
-    if (j.kind === 'prev') { change(s => mergePrev(s.audit, r)); if (!j.text && Array.isArray(r.blocks)) await addBlocks(j, r.blocks); if (j.only) for (const p of Array.isArray(r.pages) ? r.pages : []) if (p?.src >= j.from && p.src <= j.to && Array.isArray(p.blocks)) await addBlocks({ name: j.name.replace(/, pages? \d.*$/, ''), key: j.key(p.src), seq: j.seq(p.src), shape: await j.shapeOf(p.src).catch(() => 0) }, p.blocks); j.s = 'ok'; j.msg = `${(r.bs || []).length} Balance Sheet, ${(r.ie || []).length} I&E items${j.text ? '' : ', page layout saved'}`; }
+    if (j.kind === 'prev') { change(s => { mergePrev(s.audit, r); Desk.takeRP(s.audit, r.rp); }); if (!j.text && Array.isArray(r.blocks)) await addBlocks(j, r.blocks); if (j.only) for (const p of Array.isArray(r.pages) ? r.pages : []) if (p?.src >= j.from && p.src <= j.to && Array.isArray(p.blocks)) await addBlocks({ name: j.name.replace(/, pages? \d.*$/, ''), key: j.key(p.src), seq: j.seq(p.src), shape: await j.shapeOf(p.src).catch(() => 0) }, p.blocks); j.s = 'ok'; j.msg = `${(r.bs || []).length} Balance Sheet, ${(r.ie || []).length} I&E, ${(r.rp || []).length} receipts and payments items${j.text ? '' : ', page layout saved'}`; }
     if (opt.note.by) j.msg += `. Read by ${opt.note.by}`;
     if (r.mended) j.msg += '. Check every figure of this page.';
   } catch (e) { j.s = 'err'; j.msg = e?.code === 'cancelled' ? 'Stopped' : why(e); if (MAN() && e?.code === 'cancelled') jobs.forEach(x => { if (x.s === 'wait') { x.s = 'err'; x.msg = 'Stopped'; } }); if (['not_granted', 'sampling_disabled'].includes(e?.code)) jobs.forEach(x => { if (x.s === 'wait') { x.s = 'err'; x.msg = why(e); } }); }
@@ -373,7 +377,7 @@ const zipLib = () => lib(LIB.zip, 'JSZip'), xlLib = () => lib(LIB.excel, 'ExcelJ
 const fresh = () => ({ meta: null, pages: {}, vals: { set: {}, keep: {}, why: {} }, typed: {}, doc: null, buf: null });
 async function clearT(keepBlocks) { if (!ready) return; const s = await tcol(cur).get(); for (const d of s.docs) if (!(keepBlocks && d.id[0] === 'b')) await tcol(cur).doc(d.id).delete(); }
 async function openDoc() {
-  if (!T.meta) return; if (T.meta.kind !== 'xlsx') await zipLib(); else await xlLib();
+  if (!T.meta) return; await zipLib(); if (T.meta.kind === 'xlsx') await xlLib();
   T.doc = T.meta.kind === 'docx' ? await Format.openDocx(T.buf.slice(0)) : T.meta.kind === 'xlsx' ? await Format.openXlsx(T.buf.slice(0)) : (l => Format.openScan(l.map(p => p.blocks), l.map(p => p.shape)))(Object.values(T.pages).sort((a, b) => a.n - b.n));
 }
 async function loadT() {
@@ -397,10 +401,15 @@ const addBlocks = (j, blocks) => blockQ = blockQ.catch(() => {}).then(async () =
   const id = 'b' + j.key.replace(/[^A-Za-z0-9]+/g, '_').slice(-90); T.pages[id] = { n: j.seq, blocks: clean, ...(j.shape ? { shape: j.shape } : {}) }; if (ready) await tcol(cur).doc(id).set(T.pages[id]);
   await openDoc(); change(s => { s.audit.fmt = { kind: 'scan', name: T.meta.name }; });
 });
-const flags = () => { const g = Format.resolver(st, T.vals, T.typed); return T.doc.units.map(u => ({ u, g: g(u) })).filter(x => x.g.flag); };
+const flags = () => { const g = Format.resolver(st, T.vals, T.typed); return T.doc.units.filter(u => !T.auto?.has(u.id)).map(u => ({ u, g: g(u) })).filter(x => x.g.flag); };
+// The workbook of this year, made again only after a change. T.auto: the cells that come from the books, so nobody is asked about them.
+async function sheetView() {
+  const t = T; if (t?.meta?.kind !== 'xlsx') return null; const { fmt, ...a } = st.audit, sig = JSON.stringify([a, st.pages, t.typed, t.vals]); if (t.view?.sig === sig) return t.view.made;
+  const made = t.doc.build(Format.resolver(st, t.vals, t.typed), st); t.view = { sig, made }; try { t.auto = (await made).auto; } catch (e) { t.view = null; throw e; } return made;
+}
 function noteLeft() { const n = flags().length; if (st.audit.fmt?.left !== n || !st.audit.fmt?.ready) { st.audit.fmt = { ...st.audit.fmt, ready: true, left: n }; save(); } return n; }
 async function prepare() {
-  const at = cur, F = Format.facts(st), un = T.doc.units, to = Format.startOf(st.audit.year), from = Format.startOf(st.audit.prev?.year) || to - 1, parts = [[]]; let size = 0;
+  await sheetView(); const at = cur, F = Format.facts(st), un = T.doc.units.filter(u => !T.auto?.has(u.id)), to = Format.startOf(st.audit.year), from = Format.startOf(st.audit.prev?.year) || to - 1, parts = [[]]; let size = 0;
   for (const u of un) { if (parts.at(-1).length >= 200 || size > 13000) { parts.push([]); size = 0; } parts.at(-1).push(u); size += u.text.length + 14; }
   prep = { done: 0, all: parts.length, ctl: new AbortController(), err: '' }; full();
   const res = [], list = Object.entries(F).map(([k, x]) => `${k} | ${x.name} | ${x.v}`).join('\n');
@@ -431,46 +440,64 @@ Leave out units with no figures that need no change. Never guess.`, { cache: fal
   if (cur === at) draw();
 }
 async function full() {
-  const el = $('full'); if (!el) return;
+  const el = $('full'); if (!el || rep !== 'fr') return;
   if (!T) { el.innerHTML = '<p class="mut">Loading...</p>'; try { await loadT(); } catch { el.innerHTML = '<p class="bad">The saved format could not be opened. Upload last year\'s report again.</p>'; return; } return full(); }
   if (!T.doc) { el.innerHTML = '<p>Upload last year\'s audit report first. It then opens here page by page, starting at the first page. The years are moved forward, and you change only what is different.</p><button class="go" id="fu">Upload last year\'s report</button>'; $('fu').onclick = () => go('upload'); return; }
   if (prep) { el.innerHTML = `<div class="prog"><b>${prep.done} of ${prep.all} parts prepared</b><div class="meter"><i style="width:${prep.done / prep.all * 100}%"></i></div></div><button id="fs">Stop</button>`; $('fs').onclick = () => prep.ctl.abort(); return; }
   desk.report(el);
 }
+// Both downloads come from the same figures: the uploaded format, and the PDF on legal pages.
 async function saveReport(e) {
-  e.target.disabled = true;
-  try { await openDoc(); const data = await T.doc.save(Format.resolver(st, T.vals, T.typed)); await openDoc(); await downloads.save({ filename: `${st.audit.name.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)} Audit Report ${st.audit.year}.${T.meta.kind === 'xlsx' ? 'xlsx' : 'docx'}`, data }); }
-  catch (x) { if (x?.code !== 'declined') say('The download failed. Try again.'); } if ($('fd')) $('fd').disabled = false;
+  const b = e.currentTarget, pdf = b.dataset.dl === 'pdf', kind = T.meta.kind, was = b.textContent; b.disabled = true; b.textContent = 'Preparing...';
+  try {
+    const name = `${st.audit.name.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)} Audit Report ${st.audit.year}`, get = Format.resolver(st, T.vals, T.typed);
+    const data = pdf ? kind === 'xlsx' ? await PdfOut.workbook(await T.doc.build(get, st), name) : await PdfOut[kind](T.doc, get, name) : await T.doc.save(get, st); if (!pdf && kind !== 'xlsx') await openDoc();
+    await downloads.save({ filename: `${name}.${pdf ? 'pdf' : kind === 'xlsx' ? 'xlsx' : 'docx'}`, data });
+  } catch (x) { if (x?.code !== 'declined') say('The download failed. Try again.'); } b.disabled = false; b.textContent = was;
 }
 const shiftY = t => { const to = Format.startOf(st.audit.year); return Format.shift(t, Format.startOf(st.audit.prev?.year) || to - 1, to); };
-const desk = DeskUI({ main, say, esc, change, go: v => go(v), st: () => st, cur: () => cur, T: () => T, prepare: () => prepare(), canAI: () => !!sample, canSave: () => !!downloads, download: saveReport, shift: shiftY, resolver: () => Format.resolver(st, T.vals, T.typed), facts: () => Format.facts(st), missing: () => Object.keys(T.vals.set).length ? Format.unplaced(st, T.vals, T.typed) : [],
+const desk = DeskUI({ main, say, esc, change, go: v => go(v), rep: k => { rep = k; go('reports'); }, st: () => st, cur: () => cur, T: () => T, prepare: () => prepare(), canAI: () => !!sample, canSave: () => !!downloads, download: saveReport, shift: shiftY, resolver: () => Format.resolver(st, T.vals, T.typed), facts: () => Format.facts(st), view: sheetView, missing: () => Object.keys(T.vals.set).length ? Format.unplaced(st, T.vals, T.typed) : [],
   saveTyped: () => { if (ready) put('ty' + cur, tcol(cur).doc('typed'), { t: { ...T.typed } }); noteLeft(); } });
 
 // ---------- reports
-const REPS = { fr: 'Full audit report', rp: 'Receipts & Payments', ie: 'Income & Expenditure', bs: 'Balance Sheet', df: 'Defect sheet' };
+const REPS = { fr: 'Full audit report', rp: 'Receipts & Payments', ie: 'Income & Expenditure', bs: 'Balance Sheet', df: 'Defect sheet', ly: 'Last year' };
 // prev: [last year, this year] as column headings, or true for the usual ones.
-const side = (title, rows, total, prev) => `<div><h3 style="margin-bottom:6px">${title}</h3><table><tr><th></th>${prev ? `<th class="n">${prev[0] || 'Last year'}</th>` : ''}<th class="n">${prev ? prev[1] || 'This year' : 'Rs.'}</th></tr>${rows.map(r => `<tr><td>${esc(r.name)}${r.group && r.group !== title ? `<br><span class="small mut">${esc(r.group)}</span>` : ''}${(r.subs || []).map(x => `<div class="subh"><span>${esc(x.name)}</span><span>${E.fmt(x.amount)}</span></div>`).join('')}</td>${prev ? `<td class="n">${r.prev == null ? '' : E.fmt(r.prev)}</td>` : ''}<td class="n">${E.fmt(r.amount)}</td></tr>${(r.det || []).map(x => `<tr class="det"><td>${esc(x.name)}</td><td class="n">${r.prev == null ? '' : E.fmt(x.open)}</td><td class="n">${E.fmt(x.close)}</td></tr>`).join('')}`).join('')}<tr class="t"><td>Total</td>${prev ? `<td class="n">${total.length > 1 && total[1] != null ? E.fmt(total[1]) : ''}</td>` : ''}<td class="n">${E.fmt(total[0])}</td></tr></table></div>`;
+const side = (title, rows, total, prev) => `<div><h3 style="margin-bottom:6px">${title}</h3><table><tr><th></th><th class="n">${prev ? prev[1] || 'This year' : 'Rs.'}</th>${prev ? `<th class="n">${prev[0] || 'Last year'}</th>` : ''}</tr>${rows.map(r => `<tr><td>${esc(r.name)}${r.group && r.group !== title ? `<br><span class="small mut">${esc(r.group)}</span>` : ''}${(r.subs || []).map(x => `<div class="subh"><span>${esc(x.name)}</span><span>${E.fmt(x.amount)}</span></div>`).join('')}</td><td class="n">${E.fmt(r.amount)}</td>${prev ? `<td class="n">${r.prev == null ? '' : E.fmt(r.prev)}</td>` : ''}</tr>${(r.det || []).map(x => `<tr class="det"><td>${esc(x.name)}</td><td class="n">${E.fmt(x.close)}</td><td class="n">${r.prev == null ? '' : E.fmt(x.open)}</td></tr>`).join('')}`).join('')}<tr class="t"><td>Total</td><td class="n">${E.fmt(total[0])}</td>${prev ? `<td class="n">${total.length > 1 && total[1] != null ? E.fmt(total[1]) : ''}</td>` : ''}</tr></table></div>`;
 function defects() { return Object.entries(st.audit.answers || {}).filter(([, x]) => x.status === 'defect').map(([id, x]) => ({ id, ...x })); }
-function ieSides() { const o = E.incomeExpenditure(st), X = [...o.X], I = [...o.I]; if (o.surplus > 0) X.push({ name: 'Surplus for the year', amount: o.surplus }); if (o.surplus < 0) I.push({ name: 'Deficit for the year', amount: -o.surplus }); return { ...o, X, I, total: Math.max(o.totI, o.totX) }; }
+function ieSides() {
+  const o = E.incomeExpenditure(st), X = [...o.X], I = [...o.I], p = l => E.r2(l.reduce((s, r) => s + E.num(r.prev), 0)), pI = p(I), pX = p(X), d = E.r2(pI - pX);
+  if (o.surplus > 0 || d > 0) X.push({ name: 'Surplus for the year', amount: Math.max(o.surplus, 0), prev: d > 0 ? d : null }); if (o.surplus < 0 || d < 0) I.push({ name: 'Deficit for the year', amount: Math.max(-o.surplus, 0), prev: d < 0 ? -d : null });
+  return { ...o, X, I, total: Math.max(o.totI, o.totX), totalPrev: Math.max(pI, pX) };
+}
+// What keeps this year's column empty: nothing entered yet, heads without a type, or a report of the wrong year.
+function gaps() {
+  const a = st.audit, none = !st.pages.some(p => (p.entries || []).length), l = E.books(st).heads.filter(h => !E.typeOf(a, h.name)); let h = '';
+  if (none) h += `<div class="note row"><span><b>No receipts or payments of ${esc(a.year)} are entered yet.</b> This year's column is made from them.</span><button class="go" id="ge">Enter receipts and payments</button></div>`;
+  if (l.length && rep !== 'rp') h += `<div class="note"><b>Choose the type of ${l.length === 1 ? 'this head' : 'these heads'}.</b> Until then ${l.length === 1 ? 'it is' : 'they are'} not in Income & Expenditure.${l.map(x => `<label class="line2"><span>${esc(x.name)}<small>${[x.r && 'Received ' + E.fmt(x.r), x.p && 'Paid ' + E.fmt(x.p)].filter(Boolean).join(', ')}</small></span><select data-gt="${esc(x.name)}"><option value="">Choose</option>${Object.entries(E.TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>`).join('')}</div>`;
+  if (Desk.sameYear(a)) h += `<div class="note"><b>The report you uploaded as last year's is of ${esc(a.prev.year)}, the year of this audit.</b> Its figures are therefore in the last year column. Start a new audit with the report of the year before.</div>`;
+  return h;
+}
 function bsSides() { const o = E.balanceSheet(st), y = parseInt(st.audit.year) || 0;
   // Creditors and debtors are one line each, always shown, with the persons below it.
   const f = (s, name, p, before) => { const l = o.rows.filter(r => r.side === s && !r.party && (r.close || r.open)).map(r => ({ name: r.name, group: r.group, kind: r.kind, amount: r.close, prev: o.partial && !r.open ? null : r.open })), at = l.findIndex(r => before.includes(r.kind)); l.splice(at < 0 ? l.length : at, 0, { name, amount: p.close, prev: o.partial ? null : p.open, det: p.rows.filter(x => x.open || x.close) }); return l; };
   return { ...o, heads: y ? [`31-03-${y}`, `31-03-${y + 1}`] : true, L: f('L', 'Sundry Creditors', o.creditors, ['surplus', 'suspense']), A: f('A', 'Sundry Debtors', o.debtors, ['surplus', 'cash', 'bank']) }; }
 function reports() {
-  const a = st.audit, open = E.points(st).filter(p => E.isOpen(a, p)).length;
-  let h = `<div class="sub" role="group" aria-label="Reports">${Object.entries(REPS).map(([k, v]) => `<button data-p="${k}" aria-pressed="${k === rep}">${v}</button>`).join('')}</div><div class="row" ${rep === 'fr' ? 'hidden' : ''} style="justify-content:space-between;margin-bottom:16px"><div><h2>${REPS[rep]}</h2><div class="mut">${esc(a.name)}, ${esc(a.year)}</div></div>${downloads && rep !== 'fr' ? '<button class="go" id="xl">Download Excel</button>' : ''}</div>`;
+  const a = st.audit, open = E.points(st).filter(p => E.isOpen(a, p)).length, own = rep === 'fr' || rep === 'ly';
+  let h = `<div class="sub" role="group" aria-label="Reports">${Object.entries(REPS).map(([k, v]) => `<button data-p="${k}" aria-pressed="${k === rep}">${v}</button>`).join('')}</div><div class="row" ${own ? 'hidden' : ''} style="justify-content:space-between;margin-bottom:16px"><div><h2>${REPS[rep]}</h2><div class="mut">${esc(a.name)}, ${esc(a.year)}</div></div>${downloads && !own ? '<button class="go" id="xl">Download Excel</button>' : ''}</div>`;
   h += '<section class="box">';
-  if (open && rep !== 'df' && rep !== 'fr') h += `<p class="mut">Draft: ${open} ${open === 1 ? 'point is' : 'points are'} still open.</p>`;
+  if (open && rep !== 'df' && !own) h += `<p class="mut">Draft: ${open} ${open === 1 ? 'point is' : 'points are'} still open.</p>`;
+  if (['rp', 'ie', 'bs'].includes(rep)) h += gaps();
   if (rep === 'rp') { const o = E.receiptsPayments(st); h += `<div class="two">${side('Receipts', o.R, [o.totR])}${side('Payments', o.P, [o.totP])}</div>${tally(o.totR - o.totP)}`; }
-  if (rep === 'ie') { const o = ieSides(); h += `<div class="two">${side('Expenditure', o.X, [o.total], o.hasPrev)}${side('Income', o.I, [o.total], o.hasPrev)}</div>`; }
+  if (rep === 'ie') { const o = ieSides(); h += `<div class="two">${side('Expenditure', o.X, [o.total, o.totalPrev], o.hasPrev)}${side('Income', o.I, [o.total, o.totalPrev], o.hasPrev)}</div>`; }
   if (rep === 'bs') { const o = bsSides(); h += `${o.partial ? `<div class="box"><b>Last year's report is needed.</b> Without it the last year column is empty and this year shows only the changes. The difference of ${E.fmt(o.diff)} comes from last year's balances.<div style="margin-top:10px"><button id="gu">Upload last year's report</button></div></div>` : ''}<div class="two">${side('Liabilities', o.L, [o.totL, o.partial ? null : o.openL], o.heads)}${side('Assets', o.A, [o.totA, o.partial ? null : o.openA], o.heads)}</div>${o.partial ? '' : tally(o.diff)}`; }
   if (rep === 'df') { const d = defects(); h += d.length ? `<table><tr><th>No.</th><th>Page</th><th>Defect</th></tr>${d.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.page)}</td><td><textarea data-df="${esc(x.id)}" id="df${i}" aria-label="Defect ${i + 1}">${esc(x.defect)}</textarea></td></tr>`).join('')}</table>` : '<p>No defects yet. Points you record as defects appear here.</p>'; if (open) h += `<p class="mut" style="margin-top:12px">${open} ${open === 1 ? 'point is' : 'points are'} still open.</p>`; }
-  if (rep === 'fr') h += '<div id="full"></div>';
-  if (rep !== 'fr') h += signLines().length ? `<div class="sign">${signLines().map((x, i) => i ? `<div>${esc(x)}</div>` : `<b>${esc(x)}</b>`).join('')}</div>` : '<p class="small mut" style="margin-top:18px">Add the employee name, designation and headquarters in Records, under Shown in the report.</p>';
+  if (own) h += '<div id="full"></div>';
+  if (!own) h += signLines().length ? `<div class="sign">${signLines().map((x, i) => i ? `<div>${esc(x)}</div>` : `<b>${esc(x)}</b>`).join('')}</div>` : '<p class="small mut" style="margin-top:18px">Add the employee name, designation and headquarters in Records, under Shown in the report.</p>';
   h += '</section>';
-  main.innerHTML = h; if (rep === 'fr') full();
+  main.innerHTML = h; if (rep === 'fr') full(); if (rep === 'ly') desk.lastFigures($('full'));
   main.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { rep = b.dataset.p; draw(); });
   main.querySelectorAll('[data-df]').forEach(t => t.onchange = () => change(s => { s.audit.answers[t.dataset.df].defect = t.value.trim(); }));
+  if ($('ge')) $('ge').onclick = () => go(anyHeads() ? 'heads' : 'type'); main.querySelectorAll('[data-gt]').forEach(b => b.onchange = () => change(s => E.apply(s, { op: 'head.type', head: b.dataset.gt, type: b.value }), 'Saved. The reports are updated.'));
   if ($('gu')) $('gu').onclick = () => go('upload'); if ($('xl')) $('xl').onclick = excel;
 }
 const tally = d => E.r2(d) ? `<p class="bad" style="margin-top:14px">Difference ${E.fmt(d)}. See Points.</p>` : '<p class="mut" style="margin-top:14px">Both sides agree.</p>';
@@ -480,11 +507,11 @@ async function excel() {
     const X = await lib(LIB.xlsx, 'XLSX'), a = st.audit, wb = X.utils.book_new(), Z = '#,##0.00';
     const sheet = (n, rows, w) => { const s = X.utils.aoa_to_sheet(rows); for (const k in s) if (k[0] !== '!' && s[k].t === 'n' && !/No\.?/.test(k)) s[k].z = Z; s['!cols'] = w.map(wch => ({ wch })); X.utils.book_append_sheet(wb, s, n); return s; };
     const T = (n, title, lh, L, rh, R, prev) => {
-      const w = prev ? 3 : 2; const lay = A => A.flatMap(r => [r, ...(r.subs || []).map(x => ({ name: `      ${x.name}: ${E.fmt(x.amount)}`, amount: null, prev: null }))]); L = lay(L); R = lay(R); const len = Math.max(L.length, R.length), rows = [[a.name], [`${title}, ${a.year}`], [], prev ? [lh, prev[0] || 'Last year', prev[1] || 'This year', rh, prev[0] || 'Last year', prev[1] || 'This year'] : [lh, 'Rs.', rh, 'Rs.']];
-      const c = r => r ? prev ? [r.name, r.prev ?? null, r.amount] : [r.name, r.amount] : Array(w).fill(null);
+      const w = prev ? 3 : 2; const lay = A => A.flatMap(r => [r, ...(r.subs || []).map(x => ({ name: `      ${x.name}: ${E.fmt(x.amount)}`, amount: null, prev: null }))]); L = lay(L); R = lay(R); const len = Math.max(L.length, R.length), rows = [[a.name], [`${title}, ${a.year}`], [], prev ? [lh, prev[1] || 'This year', prev[0] || 'Last year', rh, prev[1] || 'This year', prev[0] || 'Last year'] : [lh, 'Rs.', rh, 'Rs.']];
+      const c = r => r ? prev ? [r.name, r.amount, r.prev ?? null] : [r.name, r.amount] : Array(w).fill(null);
       for (let i = 0; i < len; i++) rows.push([...c(L[i]), ...c(R[i])]);
       const sum = (A, f) => E.r2(A.reduce((s, r) => s + E.num(r[f]), 0)), e = 4 + len, F = (col, v) => ({ t: 'n', v, f: `SUM(${col}5:${col}${e})` });
-      rows.push(prev ? ['Total', F('B', sum(L, 'prev')), F('C', sum(L, 'amount')), 'Total', F('E', sum(R, 'prev')), F('F', sum(R, 'amount'))] : ['Total', F('B', sum(L, 'amount')), 'Total', F('D', sum(R, 'amount'))]);
+      rows.push(prev ? ['Total', F('B', sum(L, 'amount')), F('C', sum(L, 'prev')), 'Total', F('E', sum(R, 'amount')), F('F', sum(R, 'prev'))] : ['Total', F('B', sum(L, 'amount')), 'Total', F('D', sum(R, 'amount'))]);
       if (signLines().length) rows.push([], [], ...signLines().map(x => [...Array(prev ? 3 : 2).fill(null), x]));
       return sheet(n, rows, prev ? [44, 16, 18, 44, 16, 18] : [46, 18, 46, 18]);
     };
@@ -492,7 +519,7 @@ async function excel() {
     T('Receipts and Payments', 'Receipts and Payments Account', 'Receipts', rp.R, 'Payments', rp.P);
     T('Income and Expenditure', 'Income and Expenditure Account', 'Expenditure', ie.X, 'Income', ie.I, ie.hasPrev);
     T('Balance Sheet', bs.partial ? 'Balance Sheet (incomplete: last year balances not entered)' : 'Balance Sheet', 'Liabilities', bs.L, 'Assets', bs.A, bs.heads);
-    if (bs.L.concat(bs.A).some(r => r.det?.length)) sheet('Creditors and Debtors', [[a.name], [`Sundry Creditors and Sundry Debtors, ${a.year}`], [], ...[['Sundry Creditors', bs.creditors], ['Sundry Debtors', bs.debtors]].flatMap(([n, p]) => [[n, ...(Array.isArray(bs.heads) ? bs.heads : ['Last year', 'This year'])], ...p.rows.map(x => [x.name, x.open, x.close]), ['Total', p.open, p.close], []])], [46, 18, 18]);
+    if (bs.L.concat(bs.A).some(r => r.det?.length)) sheet('Creditors and Debtors', [[a.name], [`Sundry Creditors and Sundry Debtors, ${a.year}`], [], ...[['Sundry Creditors', bs.creditors], ['Sundry Debtors', bs.debtors]].flatMap(([n, p]) => [[n, ...(Array.isArray(bs.heads) ? [...bs.heads].reverse() : ['This year', 'Last year'])], ...p.rows.map(x => [x.name, x.close, x.open]), ['Total', p.close, p.open], []])], [46, 18, 18]);
     const plain = (n, rows, w) => { const s = X.utils.aoa_to_sheet(rows); s['!cols'] = w.map(wch => ({ wch })); X.utils.book_append_sheet(wb, s, n); };
     plain('Defect sheet', [[a.name], [`Defect sheet, ${a.year}`], [], ['No.', 'Page', 'Defect', 'Reply given'], ...defects().map((x, i) => [i + 1, x.page, x.defect, x.reply || '']), ...(signLines().length ? [[], [], ...signLines().map(x => [null, null, null, x])] : [])], [6, 14, 90, 50]);
     sheet('Cash book entries', [['Date', 'Page', 'Side', 'Head', 'Particulars', 'Cash', 'Bank/Adj.', 'As written in the book'], ...E.sorted(st.pages).flatMap(p => (p.entries || []).map(e => [E.dmy(p.date), p.page, e.side === 'R' ? 'Receipt' : 'Payment', e.head, e.part, e.cash, e.bank, e.te || '']))], [12, 12, 10, 36, 50, 14, 16, 50]);

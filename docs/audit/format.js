@@ -52,23 +52,48 @@ const Format = (() => {
     } };
   }
   // ---- Excel
+  // The parts of a workbook that only help to fill it: the lists behind its dropdowns, hidden words, and names of other sheets used as buttons.
+  // Returns skip(cell), hidden(cell) and list(cell) = the choices of its dropdown.
+  function helpers(wb) {
+    const src = new Set(), rows = new Set(), lists = new Map(), nav = new Set(), key = c => c.worksheet.name + '!' + c.address, plain = t => String(t).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const text = c => { const v = c.value; return v == null ? '' : v.richText ? v.richText.map(r => r.text).join('') : String(typeof v === 'object' ? c.text : v).trim(); };
+    const L = t => [...t].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0), named = (t, l) => t.length > 2 && l.some(n => n.startsWith(t) || (n.length > 2 && t.startsWith(n))), every = wb.worksheets.map(s => plain(s.name)).filter(Boolean);
+    // Outside the printed part of a sheet, by its print area. Without one, nothing is outside.
+    const outside = c => { const m = String(c.worksheet.pageSetup?.printArea || '').replace(/\$/g, '').match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/); return !!m && (c.col < L(m[1]) || c.col > L(m[3]) || c.row < +m[2] || c.row > +m[4]); };
+    wb.eachSheet(ws => { const cols = new Map(), names = wb.worksheets.filter(s => s !== ws).map(s => plain(s.name)).filter(Boolean); ws.eachRow(r => r.eachCell(c => {
+      const d = c.dataValidation, f = d?.type === 'list' && String(d.formulae?.[0] ?? '');
+      if (f) {
+        const m = f.replace(/\$/g, '').match(/^=?(?:'?([^'!]+)'?!)?([A-Z]+)(\d+):([A-Z]+)(\d+)$/), out = [], s = m && (m[1] ? wb.getWorksheet(m[1]) : ws);
+        if (s && m[2] === m[4] && m[5] - m[3] < 500) for (let i = +m[3]; i <= +m[5]; i++) { const q = s.getCell(m[2] + i), t = text(q); if (t) { out.push(t); src.add(key(q)); rows.add(s.name + '!' + i); } }
+        else if (/^".*"$/.test(f)) out.push(...f.slice(1, -1).split(',').map(t => t.trim()).filter(Boolean));
+        if (out.length) lists.set(key(c), [...new Set(out)]);
+      }
+      const t = plain(text(c)); if (t) { if (!cols.has(c.col)) cols.set(c.col, []); cols.get(c.col).push([key(c), named(t, names)]); if (outside(c) && named(t, every)) nav.add(key(c)); }
+    })); for (const l of cols.values()) if (l.length > 1 && l.every(q => q[1])) l.forEach(q => nav.add(q[0])); });
+    const hidden = c => !!(c.worksheet.getRow(c.row).hidden || c.worksheet.getColumn(c.col).hidden);
+    // A hidden cell with a real figure or a year stays, because the visible pages may be worked out from it.
+    const skip = c => src.has(key(c)) || nav.has(key(c)) || (hidden(c) && (rows.has(c.worksheet.name + '!' + c.row) || (typeof c.value !== 'number' && !(c.value instanceof Date) && !/\d{3}/.test(text(c)))));
+    return { skip, hidden, list: c => lists.get(key(c)) };
+  }
+  // The page breaks set by hand: { sheet name: [row, ...] }. ExcelJS does not read them.
+  async function pageBreaks(buf) {
+    const o = {}; if (typeof JSZip === 'undefined') return o; const z = await JSZip.loadAsync(buf), read = async n => (await z.file(n)?.async('string')) || '', at = (t, k) => (t.match(new RegExp(`(?:^|\\s)${k}="([^"]*)"`)) || [])[1] || '', rel = {};
+    for (const [t] of (await read('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\b[^>]*>/g)) rel[at(t, 'Id')] = at(t, 'Target').replace(/^\/?(xl\/)?/, 'xl/');
+    for (const [t] of (await read('xl/workbook.xml')).matchAll(/<sheet\b[^>]*>/g)) { const m = (await read(rel[at(t, 'r:id')] || '-')).match(/<rowBreaks\b[\s\S]*?<\/rowBreaks>/), l = m ? [...m[0].matchAll(/<brk\b[^>]*>/g)].map(b => +at(b[0], 'id')).filter(Boolean) : []; if (l.length) o[at(t, 'name').replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')] = l; } return o;
+  }
   async function openXlsx(buf) {
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); const units = []; let id = 0;
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); const units = [], skips = [], H = helpers(wb), breaks = await pageBreaks(buf).catch(() => ({})); let id = 0;
     wb.eachSheet(ws => ws.eachRow(row => row.eachCell(c => {
       if (c.formula || c.sharedFormula || (c.isMerged && c.master !== c)) return; const v = c.value; if (v == null || v === '') return;
       const text = v instanceof Date ? [String(v.getUTCDate()).padStart(2, '0'), String(v.getUTCMonth() + 1).padStart(2, '0'), v.getUTCFullYear()].join('-') : v.richText ? v.richText.map(r => r.text).join('') : typeof v === 'object' ? c.text : String(v);
-      if (text.trim()) units.push({ id: id++, at: `${ws.name}!${c.address}`, text, c, num: typeof v === 'number', date: v instanceof Date });
+      // The number is counted for a skipped cell too: what was typed earlier is kept by these numbers.
+      if (text.trim()) { const n = id++; if (H.skip(c)) skips.push(`${ws.name}!${c.address}`); else units.push({ id: n, at: `${ws.name}!${c.address}`, text, c, num: typeof v === 'number', date: v instanceof Date, ...(H.list(c) ? { list: H.list(c) } : {}) }); }
     })));
     // For reading: every cell with what it shows, also the results of formulas.
-    const lines = [], calc = []; wb.eachSheet(ws => ws.eachRow(row => row.eachCell(c => { if (c.isMerged && c.master !== c) return; let v = c.formula || c.sharedFormula ? c.result : c.value; if (v?.richText) v = v.richText.map(r => r.text).join(''); if (v instanceof Date) v = v.toISOString().slice(0, 10); if (typeof v === 'number') v = Math.round(v * 100) / 100; if (v?.text) v = v.text; if (v == null || typeof v === 'object' || !String(v).trim()) return; lines.push(`[${ws.name}!${c.address}] ${v}`); if (c.formula || c.sharedFormula) calc.push({ at: `${ws.name}!${c.address}`, v }); })));
-    return { kind: 'xlsx', units, lines, calc, save: async (get) => {
-      for (const u of units) { const g = get(u);
-        if (g.text !== u.text) { const n = g.text.replace(/[,\s]/g, ''), neg = /^\(.*\)$/.test(n), d = g.text.match(/^(\d\d)-(\d\d)-(\d{4})$/); u.c.value = u.date && d ? new Date(Date.UTC(+d[3], d[2] - 1, +d[1])) : /^\(?-?\d+(\.\d+)?\)?$/.test(n) && !/^20\d\d$/.test(n) ? (neg ? -1 : 1) * parseFloat(n.replace(/[()]/g, '')) : g.text; }
-        if (g.flag) u.c.style = { ...u.c.style, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } } };
-      }
-      wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
-      return new Uint8Array(await wb.xlsx.writeBuffer());
-    } };
+    const lines = [], calc = []; wb.eachSheet(ws => ws.eachRow(row => row.eachCell(c => { if ((c.isMerged && c.master !== c) || H.skip(c)) return; let v = c.formula || c.sharedFormula ? c.result : c.value; if (v?.richText) v = v.richText.map(r => r.text).join(''); if (v instanceof Date) v = v.toISOString().slice(0, 10); if (typeof v === 'number') v = Math.round(v * 100) / 100; if (v?.text) v = v.text; if (v == null || typeof v === 'object' || !String(v).trim()) return; lines.push(`[${ws.name}!${c.address}] ${v}`); if (c.formula || c.sharedFormula) calc.push({ at: `${ws.name}!${c.address}`, v, hid: H.hidden(c) }); })));
+    // build(get, st) is the workbook of this year, for the screen and for both downloads.
+    const build = (get, st) => Sheets.build(buf, units, get, st, skips, breaks);
+    return { kind: 'xlsx', units, lines, calc, build, save: async (get, st) => Sheets.file(await build(get, st)) };
   }
   // ---- Scanned report: each page's blocks, with their layout, are written out as one page of a Word file.
   // Block: {t:'p', x, al:l|c|r|j, b, i, u, sz, in, gap} or {t:'table', w:[%], al:[], bd:all|none|rows|outer, sz, gap, rows:[[cell]]}.

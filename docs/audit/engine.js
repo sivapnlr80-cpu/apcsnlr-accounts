@@ -27,7 +27,10 @@ const Engine = (() => {
   const headOf = (a, name) => (a.heads || []).find(h => norm(h.name) === norm(name));
   // A sub-head has `parent`, the name of its head. It takes the type of that head and is counted in it.
   const rootOf = (a, name) => { const h = headOf(a, name); return h?.parent ? headOf(a, h.parent) || h : h; };
-  const typeOf = (a, name) => rootOf(a, name)?.type || '';
+  // A head without a type takes it from last year's Income and Expenditure, when it was there under the same name.
+  const typeOf = (a, name) => { const h = rootOf(a, name), t = h?.type; if (t) return t; const n = norm(h?.name || name), q = (a.prev?.ie || []).find(p => norm(p.name) === n && !carried(p.name)); return q ? (q.side === 'I' ? 'income' : 'expense') : ''; };
+  // A profit or loss brought forward, or the balancing figure: not an income or expense of the year.
+  const carried = n => /^(to |by )?((previous|last|prior|earlier) years? s? ?|accumulated |net )(net )?(profit|loss|surplus|deficit)\b|^(to |by )?(profit|loss|surplus|deficit)( (for|of|during) the year)?$/.test(norm(n));
   const sorted = pages => [...pages].sort((x, y) => (x.date || '9').localeCompare(y.date || '9') || (x.n ?? 0) - (y.n ?? 0));
   const real = pages => sorted(pages).filter(p => !p.adj);
 
@@ -77,7 +80,7 @@ const Engine = (() => {
       if (t === 'income' && m.cr) I.push({ name: m.name, amount: m.cr, prev: pv(m.name, 'I'), ...part(m.subs, q => q.cr) });
       if (t === 'expense' && m.cr) X.push({ name: m.name, amount: r2(-m.cr), prev: pv(m.name, 'E'), ...part(m.subs, q => -q.cr) });
     }
-    for (const p of prev) if (!seen.has(p)) (p.side === 'I' ? I : X).push({ name: p.name, amount: 0, prev: num(p.amount) });
+    for (const p of prev) if (!seen.has(p) && !carried(p.name)) (p.side === 'I' ? I : X).push({ name: p.name, amount: 0, prev: num(p.amount) });
     const t = l => r2(l.reduce((s, x) => s + x.amount, 0));
     const totI = t(I), totX = t(X);
     return { I, X, totI, totX, surplus: r2(totI - totX), hasPrev: prev.length > 0 };
@@ -90,7 +93,7 @@ const Engine = (() => {
     const all = Object.fromEntries(['L', 'A'].map(s => [s, items.find(x => x.p.side === s && PARTY[s].test(norm(x.p.name)))]));
     for (const x of a.prev?.sched || []) all[x.side]?.parts.push({ name: x.name, open: num(x.amount), close: num(x.amount) });
     for (const m of mv) {
-      const h = headOf(a, m.name), t = h?.type || '', s = SIDE[t], k = norm(h?.bs || m.name); if (t && !s) continue;
+      const h = headOf(a, m.name), t = typeOf(a, m.name), s = SIDE[t], k = norm(h?.bs || m.name); if (t && !s) continue;
       const same = items.filter(x => norm(x.p.name) === k); let it = same.find(x => x.p.side === s) || same[0], part = it && it === all[it.p.side] && norm(m.name) !== norm(it.p.name);
       if (!it && s && all[s] && h.bs !== '-' && (t === 'creditor' || t === 'debtor' || all[s].parts.some(q => norm(q.name) === norm(m.name)))) { it = all[s]; part = true; }
       if (!it) continue;
@@ -276,6 +279,6 @@ const Engine = (() => {
       default: return String(o.op);
     }
   }
-  return { norm, num, r2, fmt, dmy, days, clone, TYPES, SIDE, amt, guess, headOf, rootOf, typeOf, sorted, real, sums, books, receiptsPayments, movements, incomeExpenditure, balanceSheet, bankName, reconcile, points, steps, isOpen, apply, describe, setHead, cleanEntry };
+  return { norm, num, r2, fmt, dmy, days, clone, TYPES, SIDE, amt, guess, headOf, rootOf, typeOf, carried, sorted, real, sums, books, receiptsPayments, movements, incomeExpenditure, balanceSheet, bankName, reconcile, points, steps, isOpen, apply, describe, setHead, cleanEntry };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
