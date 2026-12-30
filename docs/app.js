@@ -87,7 +87,7 @@ add(){
   ${T?`<label>What are you doing?<select id="dir"><option value="P">Deposit cash into bank</option><option value="R" ${d.dir==='R'?'selected':''}>Withdraw cash from bank</option></select></label><label>Bank<select id="bank">${banks}</select></label>`
   :`<h4>${k==='R'?'Received for':'Spent on'}</h4><div class="tiles">${tiles}</div><input type="hidden" id="h" value="${esc(h)}">
   <label>Other account<select id="otherh"><option value="">${inMain?'- choose only if not listed above -':'-'}</option>${rest}</select></label>
-  ${k==='R'&&!ui.edit&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${parties(DV.year).filter(r=>r.t!=='sale'&&r.t!=='free').sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
+  ${k==='R'&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${parties(DV.year).concat(diary[d.m]&&diary[d.m].y!==DV.year?[diary[d.m]]:[]).filter(r=>r.t!=='sale'&&r.t!=='free').sort((a,b)=>a.n.localeCompare(b.n)).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)})</option>`).join('')}</select></label>`:''}
   ${ui.edit?'':`<h4>${k==='R'?'Received by':'Paid by'}</h4>`+chips('mode',[['cash','💵 Cash'],['bank','🏦 Bank / Cheque / UPI']])}
   ${ui.mode==='bank'&&!ui.edit?`<label>Bank<select id="bank">${banks}</select></label>`:''}`}
   <h4>Date</h4><div class="chips">${day(today,'Today')}${day(yesterday,'Yesterday')}<input type="date" id="d" aria-label="Date" value="${esc(date)}" required></div>
@@ -303,7 +303,7 @@ async function submit(){
   if(ui.edit){
     const o=all().find(e=>e.id===ui.edit);
     if(!o) return toast('Entry no longer exists');
-    const bank=num(o.b)>0,v=num(d.a),base={d:d.d,p:d.p,m:o.m||''};
+    const bank=num(o.b)>0,v=num(d.a),base={d:d.d,p:d.p,m:o.s==='R'&&(d.h==='diary'||d.h==='diary_old')?d.m||'':o.m||''};
     out[o.id]={s:o.s,h:d.h,...base,c:bank?0:v,b:bank?v:0,k:o.k||null,x:0};
     if(o.k) for(const q of all().filter(e=>e.k===o.k&&e.id!==o.id)) out[q.id]={s:q.s,h:q.h,d:d.d,p:q.p,c:0,b:v,k:q.k,x:0};
   }else if(k==='T'){
@@ -365,7 +365,7 @@ document.addEventListener('click',async ev=>{
   else if(t.dataset.head){keep();ui.draft.h=t.dataset.head;render()}
   else if(t.dataset.day){keep();ui.draft.d=t.dataset.day;render()}
   else if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
-  else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e)};location.hash='add';render()}
+  else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e),m:e.m||''};location.hash='add';render()}
   else if(t.dataset.del){
     if(t.textContent!=='Sure?'){t.textContent='Sure?';setTimeout(()=>t.textContent='✕',3000);return}
     const e=all().find(x=>x.id===t.dataset.del),out={};
