@@ -1,4 +1,4 @@
-const DV={year:+today.slice(0,4),tab:'abstract',div:'',q:'',edit:null};
+const DV={year:+today.slice(0,4),cads:{},tab:'abstract',div:'',q:'',edit:null};
 let diary={};
 // Rows edited in the list and not yet saved, by id.
 let drafts={};
@@ -146,22 +146,22 @@ V.diary=function(){
     const key=r=>r.div+'|'+r.sub,label=k=>k.split('|')[1]||'';
     const staff=R.filter(r=>r.t==='member'),offs=[...new Set([...OFFICES.map(o=>o.join('|')),...staff.map(key)])];
     if(!offs.includes(DV.office)) DV.office=offs[0]||'';
-    const L=staff.filter(r=>key(r)===DV.office).sort((a,b)=>a.n.localeCompare(b.n)),m=L.find(r=>r.id===DV.move);
+    const L=byCadre(staff.filter(r=>key(r)===DV.office).sort((a,b)=>a.n.localeCompare(b.n))),m=L.find(r=>r.id===DV.move);
     const opts=(list,sel)=>list.map(k=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(label(k))}</option>`).join('');
     const move=m&&isAdmin?`<div class="card" id="movecard"><h3>Transfer ${esc(m.n)}</h3><p>Moves with them: Old balance <b>₹${fmt(m.obal)}</b>, New balance <b>₹${fmt(m.nbal)}</b></p><div class="row"><label>To office<select id="moveto"><option value="">-- Choose office --</option>${opts(offs.filter(k=>k!==DV.office),'')}</select></label><button class="pri" data-dact="domove">Transfer</button><button data-dact="nomove">Cancel</button></div><p class="mu">For a new office, use ✎ and type its name.</p></div>`:'';
     const F=['obal','nbal','bal','rec','s','bg','po','bag'];
-    sheet=[[`Diary ${y} Employees: ${label(DV.office)}`],['Sl.','Name','Old balance','New balance','Total balance','Received','Small','Big','Poster','Bag'],...L.map((r,i)=>[i+1,r.n,...F.map(f=>num(r[f]))]),['','TOTAL',...F.map(f=>sum(L,f))]];
+    sheet=[[`Diary ${y} Employees: ${label(DV.office)}`],['Sl.','Name','Designation','Old balance','New balance','Total balance','Received','Small','Big','Poster','Bag'],...L.map((r,i)=>[i+1,r.n,r.cad||'',...F.map(f=>num(r[f]))]),['','TOTAL','',...F.map(f=>sum(L,f))]];
     return bar+`<div class="row"><label>Office<select data-dv="office">${opts(offs,DV.office)}</select></label>${isAdmin?`<button data-dact="addsociety">+ Add Society</button>${DV.office?'<button data-dact="addstaff">+ Add employee</button><button data-dact="deloffice" class="danger">Delete office</button>':''}`:''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>${move}
-    <p>Employees <b>${L.length}</b> · Old balance <b>₹${fmt(sum(L,'obal'))}</b> · New balance <b>₹${fmt(sum(L,'nbal'))}</b></p><div class="card">${table(['Name','Old balance','New balance','Total balance',''],L.map(r=>[esc(r.n),fmt(r.obal),fmt(r.nbal),fmt(r.bal),isAdmin?`<button data-move="${esc(r.id)}">Transfer</button> <button data-party="${esc(r.id)}" aria-label="Edit">✎</button> <button data-delstaff="${esc(r.id)}" class="danger">Delete</button>`:'']),[1,2,3])}</div>`;
+    <p>Employees <b>${L.length}</b> · Old balance <b>₹${fmt(sum(L,'obal'))}</b> · New balance <b>₹${fmt(sum(L,'nbal'))}</b></p><div class="card">${table(['Name','Designation','Old balance','New balance','Total balance',''],L.map(r=>[esc(r.n),canWrite?cadSelect(`data-cad="${esc(r.id)}" aria-label="Designation of ${esc(r.n)}"`,DV.cads[r.id]??r.cad):esc(r.cad),fmt(r.obal),fmt(r.nbal),fmt(r.bal),isAdmin?`<button data-move="${esc(r.id)}">Transfer</button> <button data-party="${esc(r.id)}" aria-label="Edit">✎</button> <button data-delstaff="${esc(r.id)}" class="danger">Delete</button>`:'']),[2,3,4])}<p><button type="button" class="pri" data-dact="savecads" id="savecads" ${Object.keys(DV.cads).length?'':'hidden'}>Save designations</button></p></div>`;
   }
 
   if(DV.tab==='list'){
     const divs=[...new Set(R.map(r=>r.div))].sort();
     const offs=[...new Set([...OFFICES.map(o=>o[1]),...R.filter(r=>r.t==='member').map(r=>r.sub)])];
     if(DV.listOffice&&!offs.includes(DV.listOffice)) DV.listOffice='';
-    const L=listRows(R);
+    const L=DV.listOffice?byCadre(listRows(R)):listRows(R);
     const head=[`Arrears upto ${y-1}`,`Diary due in ${y}`,...HEAD_.slice(2)];
-    sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Division','Office / Sub-division',...head,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','',...COLS_.map(f=>sum(L,f))]];
+    sheet=[[`Diary ${y} Distribution ${DV.div}`],['Sl.','Name','Designation','Division','Office / Sub-division',...head,'Signature of Receiver'],...L.map((r,i)=>[i+1,r.n,r.cad||'',r.div,r.sub,...COLS_.map(f=>num(r[f])),'']),['','TOTAL','','','',...COLS_.map(f=>sum(L,f))]];
     return bar+`<div class="row"><label>Name of the Office<select data-dv="listOffice"><option value="">Societies (no office)</option>${offs.map(o=>`<option value="${esc(o)}" ${o===DV.listOffice?'selected':''}>${esc(o)}</option>`).join('')}</select></label><label>Division<select data-dv="div" ${DV.listOffice?'disabled':''}><option value="">All</option>${divs.map(d=>`<option ${d===DV.div?'selected':''}>${esc(d)}</option>`).join('')}</select></label><label>Search<input data-dv="q" value="${esc(DV.q)}"></label>${canWrite?'<button data-dact="new">+ Add</button>':''}<button data-act="xlsx">Download Excel</button><button data-act="pdf">Download PDF</button></div>
     <p id="listsum">${listSum(L)}</p>`+listView(y,L);
   }
@@ -222,6 +222,11 @@ document.addEventListener('click',async ev=>{
       const r=rows_(DV.year).find(r=>r.id===collect);
       ui.edit=null;ui.kind='R';ui.bulk=false;ui.draft={h:'diary',m:r.id,p:r.n,a:r.bal>0?r.bal:''};location.hash='add';
     }
+    else if(dact==='savecads'){
+      t.disabled=true;
+      await saveParties(Object.entries(DV.cads).filter(([id])=>diary[id]).map(([id,cad])=>({...diary[id],cad})));
+      DV.cads={};toast('Saved');render();
+    }
     else if(dact==='new'){DV.edit={t:'society',div:DV.div,y:DV.year,due:dcfg(DV.year).soc};render()}
     else if(dact==='addstaff'){const [div='',sub='']=DV.office.split('|');DV.edit={t:'member',div,sub,y:DV.year,due:dcfg(DV.year).mem};render()}
     else if(dact==='nomove'){DV.move='';render()}
@@ -274,11 +279,15 @@ async function newYear(){
   const y=DV.year,c=dcfg(y),n={soc:num(DV.ny.soc),mem:num(DV.ny.mem),kit:DV.ny.kit};
   if(parties(y+1).some(r=>r.t==='society'||r.t==='member')) return toast(`${y+1} already exists`);
   const due=r=>r.t==='society'?(!num(r.due)||num(r.due)===num(c.soc)?n.soc:num(r.due)):num(r.due)&&n.mem;
-  await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,prev:r.id,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
+  await saveParties(rows_(y).filter(r=>r.t==='society'||r.t==='member').map(r=>({id:newId(),y:y+1,t:r.t,div:r.div,sub:r.sub,n:r.n,cad:r.cad,prev:r.id,arr:r.bal,due:due(r),s:0,bg:0,po:0,bag:0,rc:0,x:0})));
   const had=(cfg.diary||{})[y+1]||{},st=Object.fromEntries(['rs','rb','rp','rg','ps','pb'].map(k=>[k,num(had[k])]));
   await setCfg({diary:{...cfg.diary,[y+1]:{...c,...n,...st,desp:had.desp}}});
   DV.ny=null;DV.year=y+1;render();
 }
+document.addEventListener('change',ev=>{
+  const id=ev.target.dataset.cad;
+  if(id){DV.cads[id]=ev.target.value;$('savecads').hidden=false}
+});
 document.addEventListener('input',ev=>{if(ev.target.form?.id==='nyf')DV.ny[ev.target.name]=ev.target.value});
 document.addEventListener('submit',async ev=>{
   if(ev.target.id==='nyf'){

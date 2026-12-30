@@ -51,9 +51,9 @@ function divisionPart(y,div,list){
         +(n===subs.length-1?tr(['','Grand Total :-',...money3(list),...counts(list),'',fmt(sum(list,'rec'))],'b'):''):''))));
 }
 function officePart(y,office,a){
-  return sheets(a).map((part,k,all_)=>grid([4,23,8,8,8,6,5.5,5.5,23,9],
+  return sheets(byCadre(a)).map((part,k,all_)=>grid([4,23,8,8,8,6,5.5,5.5,23,9],
     [nameRow(10,`Name of the Office :- ${esc(office)}`),[th('Sl. No.','rowspan="2"'),th('Name of the Member','rowspan="2"'),th('Amount subscription due (Rs.)','colspan="3"'),th('No. of Diaries','rowspan="2"'),th('No. of Poster','rowspan="2"'),th('No. of Bags','rowspan="2"'),th('Signature of the Receiver','rowspan="2"'),th('Amount received Rs.','rowspan="2"')],['Upto '+(y-1),y,'Total']],
-    part.map((r,i)=>tr([k*PER_PAGE+i+1,esc(r.n),dash(r.arr),dash(r.due),dash(r.tot),dash(num(r.s)+num(r.bg)),dash(r.po),dash(r.bag),'',r.rec?fmt(r.rec):''],'sg')).join('')
+    part.map((r,i)=>tr([k*PER_PAGE+i+1,esc(r.n)+(r.cad?`<br><small>${esc(r.cad)}</small>`:''),dash(r.arr),dash(r.due),dash(r.tot),dash(num(r.s)+num(r.bg)),dash(r.po),dash(r.bag),'',r.rec?fmt(r.rec):''],'sg')).join('')
     +(k===all_.length-1?tr(['','Sub-Total :-',...money3(a),dash(sum(a,'s')+sum(a,'bg')),dash(sum(a,'po')),dash(sum(a,'bag')),'',fmt(sum(a,'rec'))],'b'):'')));
 }
 function salePart(y,list){
@@ -103,12 +103,12 @@ function listView(y,L){
   const qty=r=>['s','bg','po','bag'].map((k,i)=>canWrite?`<input type="number" min="0" step="1" data-qty="${esc(r.id)}" data-k="${k}" value="${num(r[k])}" aria-label="${['Small','Big','Poster','Bag'][i]} for ${esc(r.n)}">`:dash(r[k]));
   const act=r=>canWrite?`<button type="button" data-collect="${esc(r.id)}">Collect</button> <button type="button" data-party="${esc(r.id)}" aria-label="Edit">✎</button> <button type="button" data-delstaff="${esc(r.id)}" class="danger" aria-label="Delete">✕</button>`:'';
   const total=(label,a,cls='b')=>tr(['',label,...money3(a),...counts(a),fmt(sum(a,'rec')),fmt(sum(a,'bal')),''],cls);
-  const line=(r,i)=>tr([i+1,esc(r.n),fmt(r.arr),canWrite&&!isExtra(r)?`<input type="number" min="0" step="100" data-due="${esc(r.id)}" value="${num(r.due)}" aria-label="Diary due for ${esc(r.n)}">`:fmt(r.due),fmt(r.tot),...qty(r),fmt(r.rec),fmt(r.bal),{v:act(r),a:'class="act"'}]);
+  const line=(r,i)=>tr([i+1,esc(r.n)+(r.cad?`<br><small>${esc(r.cad)}</small>`:''),fmt(r.arr),canWrite&&!isExtra(r)?`<input type="number" min="0" step="100" data-due="${esc(r.id)}" value="${num(r.due)}" aria-label="Diary due for ${esc(r.n)}">`:fmt(r.due),fmt(r.tot),...qty(r),fmt(r.rec),fmt(r.bal),{v:act(r),a:'class="act"'}]);
   const head=name=>[[th('Sl. No.','rowspan="2"'),th(name,'rowspan="2"'),th(`Arrears upto ${y-1} Rs.`,'rowspan="2"'),th(`Diary due in ${y} Rs.`,'rowspan="2"'),th('Total amount due Rs.','rowspan="2"'),th('No. of Diaries issued','colspan="4"'),th('Amount received Rs.','rowspan="2"'),th('Balance Rs.','rowspan="2"'),th('','rowspan="2"')],['Small','Big','Poster','Bag']];
   const box=(title,name,body)=>`<div class="card scroll list"><h3>${title}</h3><table class="reg"><thead>${head(name).map(h=>`<tr>${cells('th',h)}</tr>`).join('')}</thead><tbody>${body}</tbody></table></div>`;
   const socs=Object.entries(group(L.filter(isSoc),r=>r.div)).map(([d,a])=>box(`Name of the Division :- ${esc(d.toUpperCase())}`,'Name of the Society',
     Object.entries(group(a,r=>r.sub)).map(([s,b])=>wide(12,`Name of the Sub-Division:- ${esc(s.toUpperCase())}`,'h')+b.map(line).join('')+total('Sub-Total :-',b)).join('')+total('Grand Total :-',a)));
-  const offices=Object.entries(group(L.filter(isStaff),r=>r.sub)).map(([o,a])=>box(`Name of the Office :- ${esc(o)}`,'Name of the Member',a.map(line).join('')+total('Sub-Total :-',a)));
+  const offices=Object.entries(group(L.filter(isStaff),r=>r.sub)).map(([o,a])=>box(`Name of the Office :- ${esc(o)}`,'Name of the Member',byCadre(a).map(line).join('')+total('Sub-Total :-',a)));
   const extra=L.filter(isExtra);
   return `<div class="stockbar" id="stockstrip">${stockStrip(y)}</div>${socs.join('')}${offices.join('')}${extra.length?box('Sale, Free &amp; Others','Name',extra.map(line).join('')+total('TOTAL :-',extra)):''}${L.length?'':'<div class="card">Nothing to show.</div>'}${canWrite?`<div class="savebar" id="savebar">${saveBar()}</div>`:''}`;
 }

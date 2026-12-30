@@ -12,6 +12,10 @@ Kovur:'PADUGUPADU,BUCHIREDDYPALEM COOP. AGRL. CREDIT SOCIETY,VAVVERU COOP. RURAL
 const pacsNames=sub=>(PACS[sub]||'').split(',').filter(Boolean).map(n=>/SOCIETY|SFSCS|PACS/.test(n)?n:n+' PACS');
 const officeName=s=>/^District Coop\. Audit Offic/i.test(s)?OFFICES[1][1]:/^District Coop\. Offic/i.test(s)?OFFICES[0][1]:s;
 const rank=(list,v)=>{const i=list.indexOf(v);return i<0?list.length:i};
+// Employees are listed in this order within an office; anyone without a designation comes last.
+const CADRES=['Assistant Registrar','Senior Inspector','Junior Inspector','Junior Assistant'];
+const byCadre=list=>[...list].sort((a,b)=>rank(CADRES,a.cad)-rank(CADRES,b.cad));
+const cadSelect=(attr,v)=>`<select ${attr}><option value="">-</option>${CADRES.map(c=>`<option ${c===v?'selected':''}>${c}</option>`).join('')}</select>`;
 // Same order everywhere: offices as listed above, then divisions and sub-divisions.
 const orgOrder=(a,b)=>a.t==='member'&&b.t==='member'?rank(OFFICES.map(o=>o[1]),a.sub)-rank(OFFICES.map(o=>o[1]),b.sub)
   :a.t==='society'&&b.t==='society'?rank(Object.keys(DIVS),a.div)-rank(Object.keys(DIVS),b.div)||rank(DIVS[a.div]||[],a.sub)-rank(DIVS[a.div]||[],b.sub):0;
@@ -37,7 +41,7 @@ function orgFields(e,R){
     const all_=[...new Map([...OFFICES,...R.filter(r=>r.t==='member').map(r=>[r.div,r.sub])].map(o=>[o[1],o])).values()];
     const known=all_.some(o=>o[1]===e.sub);
     if(!e.newOff&&!known){e.div=all_[0][0];e.sub=all_[0][1]}
-    return `<label>Name of the Office<select id="f_off">${all_.map(o=>`<option value="${esc(o.join('|'))}" ${!e.newOff&&o[1]===e.sub?'selected':''}>${esc(o[1])}</option>`).join('')}<option value="+" ${e.newOff?'selected':''}>+ New office…</option></select></label>${e.newOff?text('div','Division','l_div',Object.keys(DIVS))+text('sub','Office name'):''}${text('n','Name of the Member')}`;
+    return `<label>Name of the Office<select id="f_off">${all_.map(o=>`<option value="${esc(o.join('|'))}" ${!e.newOff&&o[1]===e.sub?'selected':''}>${esc(o[1])}</option>`).join('')}<option value="+" ${e.newOff?'selected':''}>+ New office…</option></select></label>${e.newOff?text('div','Division','l_div',Object.keys(DIVS))+text('sub','Office name'):''}${text('n','Name of the Member')}<label>Designation${cadSelect('id="f_cad"',e.cad)}</label>`;
   }
   return text('div','Division')+text('sub','Group')+text('n','Name');
 }
