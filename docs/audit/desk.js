@@ -42,12 +42,19 @@ const Desk = (() => {
   }
   function edit(st, id, i, o) { const p = st.pages.find(p => p.id === id); p.entries[i] = entry(st, o); return [id]; }
   function drop(st, id, i) { const p = st.pages.find(p => p.id === id); p.entries.splice(i, 1); if (!p.entries.length && !p.whole) st.pages = st.pages.filter(q => q !== p); return [id]; }
+  // A head of the user's own. With `parent` it is a sub-head, counted in that head.
+  function newHead(st, o) {
+    const a = st.audit, q = o.parent && !E.headOf(a, o.parent) && [...suggest(st, 'R'), ...suggest(st, 'P')].find(h => E.norm(h.name) === E.norm(o.parent));
+    if (q) E.setHead(a, q.name, q.type); E.apply(st, { op: 'head.new', name: o.name, type: o.type, parent: o.parent }); return [];
+  }
+  const unused = (st, name) => { const n = E.norm(name), a = st.audit; return !!E.headOf(a, name) && !st.pages.some(p => (p.entries || []).some(e => E.norm(e.head) === n)) && !(a.adj || []).some(j => [j.dr, j.cr].some(x => E.norm(x) === n)) && !a.heads.some(h => h.parent && E.norm(h.parent) === n); };
+  function dropHead(st, name) { if (!unused(st, name)) throw new Error('This head is in use'); st.audit.heads = st.audit.heads.filter(h => E.norm(h.name) !== E.norm(name)); return []; }
   const entries = st => E.sorted(st.pages).filter(p => p.typed).flatMap(p => p.entries.map((e, i) => ({ ...e, id: p.id, i, date: p.whole ? '' : p.date })));
   // Heads to offer on one side: those in use, then last year's, then the common ones.
   function suggest(st, side) {
     const a = st.audit, prev = a.prev || {}, out = [], other = side === 'R' ? 'expense' : 'income';
-    const put = (name, type) => { const n = E.norm(name); if (n && !out.some(x => E.norm(x.name) === n)) out.push({ name, type }); };
-    for (const h of a.heads || []) put(h.name, E.typeOf(a, h.name));
+    const put = (name, type, parent) => { const n = E.norm(name); if (n && !out.some(x => E.norm(x.name) === n)) out.push({ name, type, parent }); };
+    for (const h of a.heads || []) put(h.name, E.typeOf(a, h.name), h.parent);
     for (const x of prev.ie || []) if (x.side === (side === 'R' ? 'I' : 'E') && !PARTY.test(E.norm(x.name))) put(x.name, side === 'R' ? 'income' : 'expense');
     for (const x of prev.sched || []) if (!/^no details$/.test(E.norm(x.name))) put(x.name, x.side === 'L' ? 'creditor' : 'debtor');
     for (const x of prev.bs || []) if ((x.kind || 'other') === 'other' && !PARTY.test(E.norm(x.name))) put(x.name, x.side === 'L' ? 'liability' : 'asset');
@@ -91,7 +98,7 @@ const Desk = (() => {
     return L.sort((a, b) => b.s - a.s).slice(0, 3);
   }
   const path = (list, at, attr) => `<div class="path" role="group" aria-label="Sections">${list.map((s, i) => `<button ${attr}="${i}" ${i === at ? 'aria-current="step"' : ''} class="${s.done ? 'd' : ''}"><i>${s.done ? '&#10003;' : i + 1}</i><span>${s.t}</span></button>`).join('')}</div>`;
-  return { guess, chain, openCash, pageFor, add, edit, drop, entries, suggest, total, rowKey, sections, place, fits, isNum, path };
+  return { guess, chain, openCash, pageFor, add, edit, drop, newHead, unused, dropHead, entries, suggest, total, rowKey, sections, place, fits, isNum, path };
 })();
 
 const DeskUI = x => {
@@ -121,13 +128,13 @@ const DeskUI = x => {
     $('oc').onfocus = e => e.target.select();
   }
   function heads(c) {
-    if (S.pick) return amount(c);
+    if (S.pick) return S.pick.fresh ? headNew(c) : amount(c);
     const { st, a, typed, side } = c, w = side === 'R' ? 'received' : 'paid', all = D.suggest(st, side), sum = {}; for (const e of typed) if (e.side === side) sum[E.norm(e.head)] = E.r2((sum[E.norm(e.head)] || 0) + E.amt(e));
     const n = Object.keys(sum).length;
-    $('ask').innerHTML = `<h2>What was ${w}?</h2><p class="mut">Choose a head, then write the amount. A new head can be written in the box.</p><form id="ff" class="find"><label>Find a head, or write a new one<input id="fh" maxlength="120" autocomplete="off" value="${esc(S.find)}"></label></form><div class="chips" id="hc"></div><div class="row foot"><button id="bk">Back</button><button class="go" id="nx">${n ? (side === 'R' ? 'Go to payments' : 'Check the totals') : side === 'R' ? 'Nothing was received, go on' : 'Nothing was paid, go on'}</button></div>`;
+    $('ask').innerHTML = `<h2>What was ${w}?</h2><p class="mut">Choose a head, then write the amount. If it is not in the list, add your own.</p><form id="ff" class="find"><label>Find a head<input id="fh" maxlength="120" autocomplete="off" value="${esc(S.find)}"></label></form><div class="chips" id="hc"></div><div class="row foot"><button id="bk">Back</button><button class="go" id="nx">${n ? (side === 'R' ? 'Go to payments' : 'Check the totals') : side === 'R' ? 'Nothing was received, go on' : 'Nothing was paid, go on'}</button></div>`;
     const chips = () => {
       const q = E.norm(S.find), hit = q ? all.filter(h => E.norm(h.name).includes(q)) : all, few = S.all || q ? hit : hit.slice(0, 11), exact = hit.some(h => E.norm(h.name) === q);
-      $('hc').innerHTML = `${few.map(h => { const v = sum[E.norm(h.name)]; return `<button class="${v ? 'has' : ''}" data-hd="${esc(h.name)}"><b>${esc(h.name)}</b><span>${v ? rs(v) : esc(E.TYPES[h.type] || 'Type not chosen')}</span></button>`; }).join('')}${q && !exact ? `<button class="new" id="hn"><b>+ ${esc(S.find.trim())}</b><span>Add as a new head</span></button>` : ''}${few.length < hit.length ? `<button class="new" id="hm"><b>Show ${hit.length - few.length} more</b><span>Heads of last year</span></button>` : ''}`;
+      $('hc').innerHTML = `${q && exact ? '' : `<button class="new" id="hn"><b>+ ${q ? `Add "${esc(S.find.trim())}"` : 'Add a new head'}</b><span>${q ? 'As a new head' : 'With a name of your own'}</span></button>`}${few.map(h => { const v = sum[E.norm(h.name)]; return `<button class="${v ? 'has' : ''}" data-hd="${esc(h.name)}"><b>${esc(h.name)}</b><span>${v ? rs(v) : esc(h.parent ? 'Under ' + h.parent : E.TYPES[h.type] || 'Type not chosen')}</span></button>`; }).join('')}${few.length < hit.length ? `<button class="new" id="hm"><b>Show ${hit.length - few.length} more</b><span>Heads of last year</span></button>` : ''}`;
       main.querySelectorAll('[data-hd]').forEach(b => b.onclick = () => { S.pick = all.find(h => h.name === b.dataset.hd); type(); });
       if ($('hn')) $('hn').onclick = fresh; if ($('hm')) $('hm').onclick = () => { S.all = true; chips(); };
     };
@@ -135,11 +142,27 @@ const DeskUI = x => {
     $('fh').oninput = e => { S.find = e.target.value; chips(); }; $('ff').onsubmit = e => { e.preventDefault(); const q = E.norm(S.find); if (!q) return; const h = all.find(h => E.norm(h.name) === q); if (h) { S.pick = h; type(); } else fresh(); };
     $('bk').onclick = () => move(S.step - 1); $('nx').onclick = () => move(S.step + 1); chips(); focus('fh');
   }
-  function amount({ a, side }) {
+  function headNew({ st, side }) {
+    const mains = [...new Map([...D.suggest(st, side), ...D.suggest(st, side === 'R' ? 'P' : 'R')].filter(h => !h.parent && h.type).map(h => [E.norm(h.name), h.name])).values()];
+    $('ask').innerHTML = `<form id="nf"><h2>Add a new head</h2><label class="bigin">Name of the head<input id="nm" required maxlength="120" autocomplete="off" value="${esc(S.pick.name)}"></label><label>Is it part of another head?<select id="np"><option value="">No, it is a head of its own</option>${mains.map(n => `<option value="${esc(n)}">Under ${esc(n)}</option>`).join('')}</select></label><label id="nl">Type of head<select id="nt" required><option value="">Choose</option>${Object.entries(E.TYPES).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label><p class="small mut">Income and Expense go to the Income and Expenditure account. The other types go to the Balance Sheet.</p><div class="row foot"><button type="button" id="bk">Back</button><button id="ns" value="1">Save the head only</button><button class="go">Save and write the amount</button></div></form>`;
+    let own = false; const hint = () => { if (!own) $('nt').value = D.guess($('nm').value, side); };
+    $('nm').oninput = hint; hint(); $('nt').onchange = () => { own = !!$('nt').value; };
+    $('np').onchange = () => { const sub = !!$('np').value; $('nl').hidden = sub; $('nt').required = !sub; };
+    $('bk').onclick = () => { S.pick = null; type(); };
+    $('nf').onsubmit = q => {
+      q.preventDefault(); const name = $('nm').value.trim().replace(/\s+/g, ' '), parent = $('np').value, was = S.pick, find = S.find, kind = $('nt').value;
+      const got = [...D.suggest(st, 'R'), ...D.suggest(st, 'P')].find(h => E.norm(h.name) === E.norm(name)); if (got && E.headOf(st.audit, name)) return say(`"${got.name}" is already in the list`);
+      S.pick = q.submitter?.id === 'ns' ? null : { name, type: kind }; S.find = '';
+      if (!change(s => { const ids = D.newHead(s, { name, type: kind, parent }); if (S.pick) S.pick.type = E.typeOf(s.audit, name); return ids; }, `${name} added to the heads`)) { S.pick = was; S.find = find; }
+    };
+    focus('nm');
+  }
+  function amount({ st, a, side }) {
     const k = S.pick, e = k.e, day = e ? !!k.date : a.typeBy === 'day', bank = e ? !e.cash && !!e.bank : false;
-    $('ask').innerHTML = `<form id="af"><div class="small mut">${side === 'R' ? 'Received under' : 'Paid under'}${k.fresh ? ' a new head' : ''}</div><h2>${esc(k.name)}</h2><label class="bigin">Amount, Rs.<input id="am" inputmode="decimal" required autocomplete="off" value="${e ? esc(E.amt(e)) : ''}"></label>${day ? `<label>Date<input type="date" id="ad" required min="${esc(a.from)}" max="${esc(a.to)}" value="${esc(k.date || S.date)}" ${e ? 'disabled' : ''}></label>` : ''}<label>Particulars, if any<input id="ap" maxlength="240" autocomplete="off" value="${esc(e?.part || '')}"></label><div class="two2"><label>Column of the cash book<select id="ab"><option value="">Cash</option><option value="1" ${bank ? 'selected' : ''}>Bank or adjustment</option></select></label><label>Type of head<select id="at" required><option value="">Choose</option>${Object.entries(E.TYPES).map(([v, t]) => `<option value="${v}" ${v === k.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div class="row foot"><button type="button" id="bk">Back</button>${e ? '<button type="button" id="dl">Delete</button>' : ''}<button class="go">${e ? 'Save' : side === 'R' ? 'Add receipt' : 'Add payment'}</button></div></form>`;
+    $('ask').innerHTML = `<form id="af"><div class="small mut">${side === 'R' ? 'Received under' : 'Paid under'}</div><h2>${esc(k.name)}</h2><label class="bigin">Amount, Rs.<input id="am" inputmode="decimal" required autocomplete="off" value="${e ? esc(E.amt(e)) : ''}"></label>${day ? `<label>Date<input type="date" id="ad" required min="${esc(a.from)}" max="${esc(a.to)}" value="${esc(k.date || S.date)}" ${e ? 'disabled' : ''}></label>` : ''}<label>Particulars, if any<input id="ap" maxlength="240" autocomplete="off" value="${esc(e?.part || '')}"></label><div class="two2"><label>Column of the cash book<select id="ab"><option value="">Cash</option><option value="1" ${bank ? 'selected' : ''}>Bank or adjustment</option></select></label><label>Type of head<select id="at" required><option value="">Choose</option>${Object.entries(E.TYPES).map(([v, t]) => `<option value="${v}" ${v === k.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div class="row foot"><button type="button" id="bk">Back</button>${e ? '<button type="button" id="dl">Delete</button>' : D.unused(st, k.name) ? '<button type="button" id="dh">Remove this head</button>' : ''}<button class="go">${e ? 'Save' : side === 'R' ? 'Add receipt' : 'Add payment'}</button></div></form>`;
     const shut = () => { S.pick = null; S.find = ''; };
     $('bk').onclick = () => { S.pick = null; type(); };
+    if ($('dh')) $('dh').onclick = () => { shut(); change(s => D.dropHead(s, k.name), `${k.name} removed`); };
     if ($('dl')) $('dl').onclick = () => { shut(); change(s => D.drop(s, k.id, k.i), 'Entry deleted'); };
     $('af').onsubmit = q => {
       q.preventDefault(); const o = { side, head: k.name, type: $('at').value, part: $('ap').value.trim(), amount: $('am').value, bank: !!$('ab').value, date: day ? $('ad').value : '' }, was = S.pick, find = S.find;
