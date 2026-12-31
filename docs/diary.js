@@ -32,13 +32,13 @@ const rows_=y=>{
 };
 const sum=(a,k)=>a.reduce((s,r)=>s+num(r[k]),0);
 const stockOf=(y,R=rows_(y))=>{const c=dcfg(y);return[['Small','rs','s'],['Big','rb','bg'],['Poster','rp','po'],['Bag','rg','bag']].map(([n,a,b])=>[n,num(c[a]),sum(R,b),num(c[a])-sum(R,b)])};
-// Who got what from that year's stock; the last three rows are the totals.
+// Who got what from that year's stock, then the totals and, once saved, what was despatched.
 function issuedOf(y,R=rows_(y)){
-  const ITEMS=['s','bg','po','bag'],stock=stockOf(y,R);
+  const ITEMS=['s','bg','po','bag'],stock=stockOf(y,R),sent=despatched(y,R);
   const by=[['Societies','society'],['Members','member'],['Sale','sale'],['Free','free'],['Others','other']].map(([n,t])=>[n,...ITEMS.map(f=>sum(R.filter(r=>r.t===t),f))]);
-  return[...by,['Total issued',...ITEMS.map(f=>sum(R,f))],['Received from State',...stock.map(s=>s[1])],['Stock left',...stock.map(s=>s[3])]];
+  return[...by,['Total issued',...ITEMS.map(f=>sum(R,f))],['Received from State',...stock.map(s=>s[1])],['Stock left',...stock.map(s=>s[3])],...(sent?[['Despatched',...sent,'-','-'],['Balance after despatch',...sent.map((v,i)=>stock[i][1]-v),'-','-']]:[])];
 }
-const issuedTable=issued=>table(['Issued to','Small','Big','Poster','Bag'],issued.map((l,i)=>row([l[0],...l.slice(1).map(fmt)],i===issued.length-3||i===issued.length-1?'t':'')),[1,2,3,4]);
+const issuedTable=issued=>table(['Issued to','Small','Big','Poster','Bag'],issued.map(l=>row([l[0],...l.slice(1).map(v=>v==='-'?v:fmt(v))],['Total issued','Stock left','Balance after despatch'].includes(l[0])?'t':'')),[1,2,3,4]);
 const stockTiles=(y,stock)=>`<div class="grid">${stock.map(s=>`<div><div class="mu">${s[0]}</div><div class="big ${s[3]<0?'out':''}">${fmt(s[3])}</div><div class="mu">of ${fmt(s[1])}</div></div>`).join('')}</div>`;
 // Dashboard: the newest diary year that has a list or stock entered.
 function stockCard(){

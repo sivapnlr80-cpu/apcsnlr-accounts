@@ -15,16 +15,21 @@ const grid=(widths,head,body)=>`<table class="reg"><colgroup>${widths.map(w=>`<c
 const money3=a=>[sum(a,'arr'),sum(a,'due'),sum(a,'tot')].map(fmt);
 const counts=a=>['s','bg','po','bag'].map(f=>dash(sum(a,f)));
 
-function abstractPart(y,R,c,edit){
+function abstractLines(R){
   const offices=Object.entries(group(R.filter(isStaff),r=>r.sub));
   const socs=Object.entries(group(R.filter(isSoc),r=>r.div)).map(([d,a])=>[`Societies in ${d} Division`,a]);
   const extra=Object.entries(group(R.filter(isExtra),r=>r.t==='sale'||r.t==='free'?'Sale & Free':r.sub));
-  const lines=[...offices,...socs,...extra];
+  return [...offices,...socs,...extra];
+}
+// Saved despatch totals [small, big], or null when none are saved. Each big goes with its bag, so "Big + Bag" counts bigs.
+const despatched=(y,R)=>despSaved(y)?[0,1].map(i=>abstractLines(R).reduce((s,[n])=>s+num((despSaved(y)[n]||[])[i]),0)):null;
+function abstractPart(y,R,c,edit){
+  const lines=abstractLines(R);
   const desp=despNow(y),names=lines.map(l=>l[0]),show=v=>num(v)?fmt(v):'';
   const box=(name,i)=>edit?`<input type="number" min="0" step="1" data-dl="${esc(name)}" data-di="${i}" value="${num((desp[name]||[])[i])||''}" aria-label="${i?'Big + Bag':'Small'} despatched, ${esc(name)}">`:show((desp[name]||[])[i]);
   const totals=[0,1].map(i=>({v:show(despTotal(y,i,names)),a:`id="desp${i}"`}));
   const row_=(n,name,a,d,cls)=>tr([n,esc(name),...money3(a),...counts(a),...d,fmt(sum(a,'rec')),fmt(sum(a,'bal'))],cls);
-  const have=[c.rs,c.rb,c.rp,c.rg].map(num),used=['s','bg','po','bag'].map(f=>sum(R,f));
+  const have=[c.rs,c.rb,c.rp,c.rg].map(num),used=['s','bg','po','bag'].map(f=>sum(R,f)),sent=[0,1].map(i=>despTotal(y,i,names));
   const small=num(c.ps||c.rs),big=num(c.pb||c.rb),cs=num(c.cs),cb=num(c.cb),share=num(c.share),cost=small*cs+big*cb+share;
   const paid=all().filter(e=>e.h==='diary_dues'&&e.d.startsWith(y+'-')),paidSum=paid.reduce((s,e)=>s+(e.s==='P'?1:-1)*amt(e),0);
   const sumLine=(a,b,cls='')=>tr([a,{v:fmt(b),a:'class="n"'}],cls);
@@ -33,7 +38,9 @@ function abstractPart(y,R,c,edit){
      ['Small','Big','Poster','Bag','Small','Big + Bag']],
     lines.map(([n,a],i)=>row_(i+1,n,a,[box(n,0),box(n,1)])).join('')+row_('','TOTAL :-',R,totals,'b')
     +tr([th('DIARIES RECEIVED :-','colspan="5"'),...have.map(dash),'','','',''],'b')
-    +tr([th('BALANCE AVAILABLE :-','colspan="5"'),...have.map((v,i)=>fmt(v-used[i])),'','','',''],'b'))
+    +tr([th('BALANCE AVAILABLE :-','colspan="5"'),...have.map((v,i)=>fmt(v-used[i])),'','','',''],'b')
+    +(edit||despSaved(y)?tr([th('DIARIES DESPATCHED :-','colspan="5"'),...[0,1].map(i=>({v:dash(sent[i]),a:`id="sent${i}"`})),'','','','','',''],'b')
+    +tr([th('BALANCE AFTER DESPATCH :-','colspan="5"'),...[0,1].map(i=>({v:fmt(have[i]-sent[i]),a:`id="left${i}"`})),'','','','','',''],'b'):''))
   +`<table class="reg cost"><tbody>${sumLine(`Small ${fmt(small)} @ Rs.${fmt(cs)}`,small*cs)}${sumLine(`Big ${fmt(big)} @ Rs.${fmt(cb)}`,big*cb)}${sumLine('APJAC / other share',share)}${sumLine('TOTAL :-',cost,'b')}${paid.map(e=>sumLine('Paid '+dmy(e.d),(e.s==='P'?1:-1)*amt(e))).join('')}${sumLine('Balance',cost-paidSum,'b')}</tbody></table>`+signs();
 }
 // Rows are cut into sheets here, so the screen and the PDF have the same pages. Names sit in the table head of every sheet.
@@ -152,7 +159,7 @@ document.addEventListener('change',ev=>{
   const same=n=>[0,1].every(i=>num((all_[n]||[])[i])===num(((despSaved(y)||{})[n]||[])[i]));
   if(despSaved(y)&&Object.keys(all_).every(same)) delete REG.desp[y]; else REG.desp[y]=all_;
   const names=[...document.querySelectorAll('[data-di="0"]')].map(el=>el.dataset.dl);
-  [0,1].forEach(i=>{const n=despTotal(y,i,names);$('desp'+i).textContent=n?fmt(n):''});
+  [0,1].forEach(i=>{const n=despTotal(y,i,names);$('desp'+i).textContent=n?fmt(n):'';$('sent'+i).textContent=dash(n);$('left'+i).textContent=fmt(num(dcfg(y)[i?'rb':'rs'])-n)});
   $('despbar').innerHTML=despBar(y);$('regpdf').hidden=!despReady(y);
 });
 document.addEventListener('click',async ev=>{

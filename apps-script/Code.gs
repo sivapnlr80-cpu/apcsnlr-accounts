@@ -1,6 +1,6 @@
 const COLS = ['id', 'd', 's', 'h', 'p', 'c', 'b', 'k', 'x', 'm', 'enc', 'by', 'at'];
 const DATA = COLS.indexOf('by');
-const ROLES = ['admin', 'editor', 'viewer', 'reader', 'employee'];
+const ROLES = ['admin', 'editor', 'maker', 'viewer', 'reader', 'employee'];
 // Built-in heads for the employees' summary (types as in docs/app.js).
 const INCOME = ['diary', 'diary_old', 'sale', 'sale_diary', 'rent_room', 'rent_apgb', 'interest', 'other_income'];
 const EXPENSE = ['contingent', 'meeting', 'transport', 'felicitation', 'diary_dues', 'bags', 'rent_share', 'electricity', 'property_tax', 'prof_tax', 'maintenance'];
@@ -13,7 +13,7 @@ function setup() {
   };
   make('Entries', COLS);
   make('Diary', ['id', 'data', 'by', 'at']);
-  make('Users', ['email', 'role (admin / editor / viewer = EC member / reader = Viewer / employee = Member)']);
+  make('Users', ['email', 'role (admin / editor / maker / viewer = EC member / reader = Viewer / employee = Member)']);
   make('Config', ['key', 'value']);
   make('Audit', ['time', 'email', 'action', 'details']);
   const users = ss.getSheetByName('Users');
@@ -43,8 +43,10 @@ function doPost(ev) {
     }
     if (role === 'employee' && ['enroll', 'unenroll'].indexOf(req.action) < 0) return reply({ error: 'Not allowed' });
     const canWrite = role === 'admin' || role === 'editor';
+    // A Maker adds entries and heads only, and may correct what that Maker entered.
+    const maker = role === 'maker';
     // Everything that changes the books, or who may change them, needs the passphrase. News and events do not.
-    const guarded = ['save', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
+    const guarded = ['save', 'head', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
     if (guarded && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
@@ -56,7 +58,8 @@ function doPost(ev) {
     try {
       if (req.action === 'enroll') device = enroll(email);
       else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
-      else if (req.action === 'save' && canWrite) saveEntries(req.entries, email);
+      else if (req.action === 'save' && (canWrite || maker)) saveEntries(req.entries, email, maker);
+      else if (req.action === 'head' && (role === 'admin' || maker)) saveHead(req.head, email, maker);
       else if (req.action === 'diary' && canWrite) saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
       else if (req.action === 'user' && role === 'admin') saveUser(req, email);
@@ -89,7 +92,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' ? [] : readMeetings(), users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' || role === 'maker' ? [] : readMeetings(), mine: role === 'maker' ? entriesBy(email) : undefined, makerLog: admin ? readMakerLog() : role === 'maker' ? readMakerLog(email) : [], users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -719,7 +722,37 @@ function readEntries() {
   });
 }
 
-function saveEntries(list, email) {
+const entriesBy = (email) => sheet('Entries').getDataRange().getValues().slice(1).filter((r) => String(r[DATA]) === email).map((r) => r[0]);
+
+// What Makers do is also kept in a tab of its own.
+function makerSheet() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('MakerLog') || ss.insertSheet('MakerLog').appendRow(['time', 'email', 'action', 'id', 'date', 'side', 'head', 'particulars', 'amount']);
+}
+
+function readMakerLog(email) {
+  if (!sheet('MakerLog')) return [];
+  return makerSheet().getDataRange().getValues().slice(1).filter((r) => !email || String(r[1]) === email).slice(-500).reverse()
+    .map((r) => ({ at: new Date(r[0]).getTime(), by: String(r[1]), action: r[2], id: String(r[3]), d: String(r[4]), s: r[5], h: String(r[6]), p: String(r[7]), a: Number(r[8]) || 0 }));
+}
+
+// Adds one new head; an existing head cannot be changed here.
+function saveHead(head, email, maker) {
+  const h = head || {};
+  const id = String(h.id || '');
+  const n = String(h.n || '').trim();
+  const heads = getConfig().heads || {};
+  const groups = { creditors: 'liability', debtors: 'asset' };
+  const g = h.g ? String(h.g) : '';
+  const t = g ? groups[g] : h.t;
+  if (!/^u[a-z0-9]{6,39}$/.test(id) || heads[id] || !n || n.length > 120 || ['income', 'expense', 'bank', 'asset', 'liability'].indexOf(t) < 0) throw new Error('Bad head');
+  if (Object.keys(heads).some((k) => (heads[k].g || '') === g && heads[k].n.toLowerCase() === n.toLowerCase())) throw new Error('This head is already there');
+  heads[id] = g ? { n: n, t: t, g: g } : { n: n, t: t };
+  saveConfig({ heads: heads }, email);
+  if (maker) makerSheet().appendRow([new Date(), safe(email), 'head', safe(id), '', '', safe(id), safe(n), '']);
+}
+
+function saveEntries(list, email, maker) {
   const sh = sheet('Entries');
   const data = sh.getDataRange().getValues();
   const index = {};
@@ -727,6 +760,7 @@ function saveEntries(list, email) {
   const config = getConfig();
   const lockDate = config.lock || '';
   const logs = [];
+  const made = [];
   list.forEach((e) => {
     if (!/^[\w-]{1,40}$/.test(e.id) || !/^\d{4}-\d{2}-\d{2}$/.test(e.d)) throw new Error('Bad entry');
     if (config.enc ? !e.enc : !(['R', 'P'].indexOf(e.s) >= 0 && Number(e.c) >= 0 && Number(e.b) >= 0)) throw new Error('Bad entry');
@@ -737,7 +771,9 @@ function saveEntries(list, email) {
     row[DATA + 1] = new Date();
     const same = old && COLS.slice(0, DATA).every((c, j) => String(old[j]) === String(e[c] === undefined ? '' : e[c]));
     if (same) return;
+    if (maker && old && String(old[DATA]) !== email) throw new Error('A Maker can change only the entries that Maker made');
     if (lockDate && (e.d <= lockDate || (old && old[1] <= lockDate))) throw new Error('Books are locked up to ' + lockDate);
+    if (maker) made.push([new Date(), email, old ? (e.x ? 'delete' : 'update') : 'add', e.id, e.d].concat(config.enc ? ['', '', '', ''] : [e.s, e.h, String(e.p || ''), (Number(e.c) || 0) + (Number(e.b) || 0)]).map(safe));
     if (old) data[i] = row.map((v) => (typeof v === 'string' && v[0] === "'" ? v.slice(1) : v));
     else {
       index[e.id] = data.length;
@@ -752,6 +788,7 @@ function saveEntries(list, email) {
     sh.getRange(2, 1, body.length, COLS.length).setValues(body);
   }
   appendAudit(logs);
+  if (made.length) appendRows(makerSheet(), made);
 }
 
 function readDiary() {
@@ -789,12 +826,14 @@ function readChanges() {
 }
 
 function appendAudit(logs) {
-  if (!logs.length) return;
-  const sh = sheet('Audit');
+  if (logs.length) appendRows(sheet('Audit'), logs);
+}
+
+function appendRows(sh, rows) {
   const last = sh.getLastRow();
-  const short = last + logs.length - sh.getMaxRows();
+  const short = last + rows.length - sh.getMaxRows();
   if (short > 0) sh.insertRowsAfter(sh.getMaxRows(), short);
-  sh.getRange(last + 1, 1, logs.length, 4).setValues(logs);
+  sh.getRange(last + 1, 1, rows.length, rows[0].length).setValues(rows);
 }
 
 // Changes to who can get in or what is protected are also sent to one private Telegram chat.

@@ -31,7 +31,7 @@ function backend() {
   vm.createContext(ctx);
   vm.runInContext(read('apps-script/Code.gs') + ';this.doPost = doPost; this.setup = setup;', ctx);
   ctx.setup();
-  ctx.verify = (t) => (t === 'admin' ? 'admin@example.test' : null);
+  ctx.verify = (t) => (t ? t + '@example.test' : null);
   const call = (b) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ token: 'admin', ...b }) } }).s);
   return { sheets, call };
 }
@@ -82,6 +82,48 @@ test('news and events need no passphrase, and nothing does before one is set', (
   eq.equal(backend().call({ action: 'user', email: 'new@example.test', role: 'editor' }).ok, true);
 });
 
+const makers = () => {
+  const b = backend();
+  for (const [u, role] of [['mk', 'maker'], ['mk2', 'maker'], ['ed', 'editor']]) eq.equal(b.call({ action: 'user', email: u + '@example.test', role }).ok, true);
+  b.call({ action: 'save', entries: [entry] });
+  return b;
+};
+test('a Maker adds entries and heads, and changes only own entries', () => {
+  const { call, sheets } = makers(), mk = { token: 'mk' }, own = { ...entry, id: 'e2' };
+  eq.equal(call({ ...mk, action: 'save', entries: [own] }).ok, true);
+  eq.equal(call({ ...mk, action: 'save', entries: [{ ...own, c: 700 }] }).ok, true);
+  eq.match(call({ ...mk, action: 'save', entries: [{ ...entry, c: 1 }] }).error, /only the entries/);
+  eq.match(call({ ...mk, token: 'mk2', action: 'save', entries: [{ ...own, x: 1 }] }).error, /only the entries/);
+  eq.deepEqual(sheets.Entries.d.slice(1).map((r) => r[5]), [500, 700]);
+  eq.equal(call({ ...mk, action: 'head', head: { id: 'uabcdef1', n: 'Raju', g: 'creditors' } }).ok, true);
+  eq.match(call({ ...mk, action: 'head', head: { id: 'uabcdef2', n: 'raju', g: 'creditors' } }).error, /already/);
+  eq.equal(call({ ...mk, action: 'head', head: { id: 'uabcdef1', n: 'Other', t: 'income' } }).error, 'Bad head');
+  eq.equal(call({ ...mk, action: 'head', head: { id: 'cash', n: 'Other', t: 'income' } }).error, 'Bad head');
+  for (const r of [{ action: 'config', config: { heads: {} } }, { action: 'diary', rows: [] }, { action: 'user', email: 'mk2@example.test', role: 'admin' }, { action: 'clearlog' }, { action: 'pin', pin: PASS }]) eq.equal(call({ ...mk, ...r }).error, 'Not allowed', r.action);
+  eq.equal(call({ token: 'ed', action: 'head', head: { id: 'uabcdef3', n: 'X', t: 'income' } }).error, 'Not allowed');
+});
+
+test('the Maker log has only what Makers did, and a Maker is sent only own lines', () => {
+  const { call } = makers();
+  call({ token: 'mk', action: 'save', entries: [{ ...entry, id: 'e2' }] });
+  call({ token: 'mk2', action: 'head', head: { id: 'uabcdef1', n: 'Raju', g: 'debtors' } });
+  call({ token: 'ed', action: 'save', entries: [{ ...entry, id: 'e3' }] });
+  const pick = (t) => call({ token: t, action: 'load' });
+  eq.deepEqual(pick('admin').makerLog.map((l) => [l.by, l.action, l.id, l.a]), [['mk2@example.test', 'head', 'uabcdef1', 0], ['mk@example.test', 'add', 'e2', 500]]);
+  const m = pick('mk');
+  eq.deepEqual([m.makerLog.length, m.mine, m.users, m.changes, m.meetings], [1, ['e2'], [], [], []]);
+  eq.deepEqual(pick('ed').makerLog, []);
+});
+
+test('a Maker needs the passphrase and cannot pass the lock date', () => {
+  const { call } = makers(), mk = { token: 'mk', action: 'save', entries: [{ ...entry, id: 'e2' }] };
+  call({ action: 'pin', pin: PASS });
+  eq.equal(call(mk).error, 'Wrong passphrase');
+  eq.equal(call({ token: 'mk', action: 'head', head: { id: 'uabcdef1', n: 'Raju', t: 'asset' } }).error, 'Wrong passphrase');
+  call({ action: 'config', pass: PASS, config: { lock: '2026-06-30' } });
+  eq.match(call({ ...mk, pass: PASS }).error, /locked/);
+});
+
 // ---------- client
 const app = () => read('docs/app.js');
 const fn = (start) => { const s = app(), i = s.indexOf(start); return s.slice(i, s.indexOf('\n}', i) + 2); };
@@ -94,7 +136,7 @@ test('the page sends the passphrase with every guarded action', async () => {
   };
   vm.createContext(ctx);
   vm.runInContext(fn('async function api(') + ';this.api = api;', ctx);
-  for (const [a, body] of [['save'], ['diary'], ['user'], ['decrypt'], ['clearlog'], ['config', { config: { lock: '' } }], ['config', { config: { open: {} } }]]) {
+  for (const [a, body] of [['save'], ['head'], ['diary'], ['user'], ['decrypt'], ['clearlog'], ['config', { config: { lock: '' } }], ['config', { config: { open: {} } }]]) {
     await ctx.api(a, body);
     eq.equal(sent.pop().pass, 'PW', a);
   }

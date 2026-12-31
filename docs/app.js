@@ -15,19 +15,41 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
-const ROLE={admin:'Administrator',editor:'Editor',viewer:'EC member',reader:'Viewer',employee:'Member',guest:'Guest'};
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,isMaker=false,mine=new Set(),makerLog=[],me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
+const ROLE={admin:'Administrator',editor:'Editor',maker:'Maker',viewer:'EC member',reader:'Viewer',employee:'Member',guest:'Guest'};
 // Roles an admin can give. 'viewer' is the stored name of an EC member, 'reader' of a Viewer.
-const GIVE=[['employee','Member','yearly summary, news'],['viewer','EC Member','all accounts and meetings'],['reader','Viewer','all accounts, no meetings'],['editor','Editor','can enter'],['admin','Admin','everything']];
+const GIVE=[['employee','Member','yearly summary, news'],['viewer','EC Member','all accounts and meetings'],['reader','Viewer','all accounts, no meetings'],['maker','Maker','entries and new heads'],['editor','Editor','can enter'],['admin','Admin','everything']];
 const roleOpts=(sel,info)=>GIVE.map(([k,n,i])=>`<option value="${k}"${k===sel?' selected':''}>${n}${info?` (${i})`:''}</option>`).join('');
 // An admin can look at the pages as another role does; nothing can be saved meanwhile.
 function setRole(){
   const r=role==='admin'&&viewAs||role;
-  canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';isReader=r==='reader';
+  canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';isReader=r==='reader';isMaker=r==='maker';
 }
 let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
-const heads=()=>({...HEADS,...Object.fromEntries(Object.entries(cfg.heads||{}).map(([k,v])=>[k,[v.n,v.t]]))});
+// Heads that can have sub-heads: a sub-head is a saved head with g, listed right after its group.
+const SUBS=['creditors','debtors'];
+const heads=()=>{
+  const own=Object.entries(cfg.heads||{}),out={};
+  for(const k in HEADS){out[k]=HEADS[k];if(SUBS.includes(k))for(const [id,v] of own)if(v.g===k)out[id]=[`${HEADS[k][0]} - ${v.n}`,HEADS[k][1]]}
+  for(const [id,v] of own)if(!out[id])out[id]=[v.n,v.t];
+  return out;
+};
+async function addSub(g,n){
+  n=n.trim();
+  if(!n) throw Error('enter the sub-head name');
+  if(Object.values(cfg.heads||{}).some(v=>v.g===g&&v.n.toLowerCase()===n.toLowerCase())) throw Error('this sub-head is already there');
+  return addHead({n,t:HEADS[g][1],g});
+}
+async function addHead(h){
+  noPreview();
+  const id='u'+newId();
+  await api('head',{head:{id,...h}});
+  cfg.heads={...cfg.heads,[id]:h};
+  return id;
+}
+// A transfer is a pair of entries between two heads, with no cash or bank in it.
+const isTransfer=e=>!!e.k&&!all().some(q=>q.k===e.k&&htype(q.h)==='bank');
 const hname=k=>(heads()[k]||[k])[0];
 const htype=k=>(heads()[k]||[k,'expense'])[1];
 const all=()=>Object.values(rows).filter(e=>!e.x).sort((a,b)=>String(a.d).localeCompare(b.d)||b.s.localeCompare(a.s));
@@ -48,8 +70,11 @@ const dayBefore=d=>{const p=new Date(d);p.setDate(p.getDate()-1);return iso(p)};
 const openingCapital=()=>num(cfg.open.cash)+Object.keys(heads()).reduce((s,k)=>s+(['bank','asset'].includes(htype(k))?1:htype(k)==='liability'?-1:0)*num(cfg.open[k]),0);
 function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(toast.h);if(!stay)toast.h=setTimeout(()=>m.style.display='none',3500)}
 // Guests and employees are not sent the books, so they have the first page only.
+// A Maker enters and adds heads, but changes only that Maker's own entries. canWrite covers the diary lists too.
+const canEnter=()=>canWrite||isMaker,canHead=()=>isAdmin||isMaker;
+const canChange=e=>e.d>cfg.lock&&(canWrite||isMaker&&mine.has(e.id));
 const limited=()=>isGuest||isEmp;
-const allowed=v=>limited()?v==='home':(canWrite||!['add','daybook','heads'].includes(v))&&!(v==='meet'&&isReader);
+const allowed=v=>limited()?v==='home':(canEnter()||!['add','daybook','heads'].includes(v))&&!(v==='meet'&&(isReader||isMaker));
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
 const table=(head,rows,ncols=[])=>`<div class="scroll"><table><tr>${head.map((h,i)=>`<th class="${ncols.includes(i)?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.cls||''}">${r.map((c,i)=>`<td class="${ncols.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const row=(c,cls)=>Object.assign(c,{cls});
@@ -76,26 +101,30 @@ add(){
   const banks=Object.entries(heads()).filter(([,v])=>v[1]==='bank').map(([key,v])=>`<option value="${esc(key)}" ${d.bank===key?'selected':''}>${esc(v[0])}</option>`).join('');
   const tiles=Object.entries(heads()).filter(([,v])=>v[1]===main).map(([key,v])=>`<button type="button" data-head="${esc(key)}" class="${key===h?'on':''}" aria-pressed="${key===h}"><i>${ICONS[key]||'🏷️'}</i>${esc(v[0])}</button>`).join('');
   const rest=others.map(t=>`<optgroup label="${TYPES[t]}">${Object.entries(heads()).filter(([,v])=>v[1]===t).map(([key,v])=>`<option value="${esc(key)}" ${key===h?'selected':''}>${esc(v[0])}</option>`).join('')}</optgroup>`).join('');
+  // Sundry heads and their sub-heads come first, then the other heads.
+  const under=g=>[g,...Object.entries(cfg.heads||{}).filter(([,v])=>v.g===g).map(([id])=>id)],opt=key=>key===h?'':`<option value="${esc(key)}" ${d.th===key?'selected':''}>${esc(hname(key))}</option>`;
+  const sundry=SUBS.flatMap(under),fresh=SUBS.find(g=>d.th==='+'+g);
+  const transfer=()=>`<label>Transfer head<select id="th" required><option value="">- choose head -</option>${SUBS.map(g=>`<optgroup label="${HEADS[g][0]}">${under(g).map(opt).join('')}${canHead()?`<option value="+${g}" ${fresh===g?'selected':''}>+ New sub-head in ${HEADS[g][0]}</option>`:''}</optgroup>`).join('')}${['liability','asset','income','expense'].map(t=>[t,Object.keys(heads()).filter(key=>htype(key)===t&&!sundry.includes(key)).map(opt).join('')]).filter(x=>x[1]).map(([t,o])=>`<optgroup label="${TYPES[t]}">${o}</optgroup>`).join('')}</select></label>${fresh?`<label>New sub-head in ${HEADS[fresh][0]}<input id="subn" value="${esc(d.subn)}" placeholder="Name of the person or firm"></label><p><button type="button" class="pri" data-act="addsub">Add sub-head</button></p>`:''}`;
   const day=(v,l)=>`<button type="button" data-day="${v}" class="${date===v?'on':''}">${l}</button>`;
   const yesterday=iso(new Date(Date.now()-864e5));
   const tod=between(today,today),total=s=>tod.filter(e=>e.s===s).reduce((t,e)=>t+amt(e),0);
   const recent=all().slice().sort((a,b)=>String(b.d).localeCompare(a.d)||String(b.id).localeCompare(a.id)).slice(0,6);
   return `<div class="entry kind-${k}">
   ${ui.edit?'':`<div class="sum"><div><span>Cash in hand</span><b>₹${fmt(cashAt('9999',true))}</b></div><div><span>Today in</span><b class="in">₹${fmt(total('R'))}</b></div><div><span>Today out</span><b class="out">₹${fmt(total('P'))}</b></div></div>`}
-  <form class="card" id="form">${ui.edit?'<h3>Edit entry</h3>':`<div class="kinds">${[['R','↓ Money In','Receipt'],['P','↑ Money Out','Payment'],['T','⇄ Transfer','Cash ↔ Bank']].map(([v,l,m])=>`<button type="button" data-set="kind" data-v="${v}" class="${k===v?'on':''}"><b>${l}</b><small>${m}</small></button>`).join('')}</div>`}
+  <form class="card" id="form">${ui.edit?'<h3>Edit entry</h3>':`<div class="kinds">${[['R','↓ Money In','Receipt'],['P','↑ Money Out','Payment'],['T','⇄ Cash ↔ Bank','Deposit / Withdraw']].map(([v,l,m])=>`<button type="button" data-set="kind" data-v="${v}" class="${k===v?'on':''}"><b>${l}</b><small>${m}</small></button>`).join('')}</div>`}
   ${ui.bulk&&!T&&!ui.edit?'':`<label class="amount">Amount<span><em>₹</em><input type="number" id="a" inputmode="decimal" min="0.01" step="0.01" placeholder="0" value="${esc(d.a)}" required></span></label>`}
   ${T?`<label>What are you doing?<select id="dir"><option value="P">Deposit cash into bank</option><option value="R" ${d.dir==='R'?'selected':''}>Withdraw cash from bank</option></select></label><label>Bank<select id="bank">${banks}</select></label>`
   :`<h4>${k==='R'?'Received for':'Spent on'}</h4><div class="tiles">${tiles}</div><input type="hidden" id="h" value="${esc(h)}">
   <label>Other account<select id="otherh"><option value="">${inMain?'- choose only if not listed above -':'-'}</option>${rest}</select></label>
   ${k==='R'&&!ui.bulk&&(h==='diary'||h==='diary_old')?`<label>Diary society / member<select id="m"><option value="">-</option>${[...new Set([+today.slice(0,4),+today.slice(0,4)+1,DV.year,diary[d.m]?.y].filter(Boolean))].flatMap(parties).filter(r=>(!isLocked(r.y)||r.id===d.m)&&r.t!=='sale'&&r.t!=='free').sort((a,b)=>a.n.localeCompare(b.n)||a.y-b.y).map(r=>`<option value="${esc(r.id)}" ${d.m===r.id?'selected':''}>${esc(r.n)} (${esc(r.sub)}) - ${r.y}</option>`).join('')}</select></label>`:''}
-  ${ui.edit?'':`<h4>${k==='R'?'Received by':'Paid by'}</h4>`+chips('mode',[['cash','💵 Cash'],['bank','🏦 Bank / Cheque / UPI']])}
-  ${ui.mode==='bank'&&!ui.edit?`<label>Bank<select id="bank">${banks}</select></label>`:''}`}
+  ${ui.edit?'':`<h4>${k==='R'?'Received by':'Paid by'}</h4>`+chips('mode',[['cash','💵 Cash'],['bank','🏦 Bank / Cheque / UPI'],['transfer','🔁 Transfer']])}
+  ${ui.mode==='bank'&&!ui.edit?`<label>Bank<select id="bank">${banks}</select></label>`:ui.mode==='transfer'&&!ui.edit?transfer():''}`}
   <h4>Date</h4><div class="chips">${day(today,'Today')}${day(yesterday,'Yesterday')}<input type="date" id="d" aria-label="Date" value="${esc(date)}" required></div>
   ${ui.bulk&&!T&&!ui.edit?`<label>One per line: name then amount<textarea id="lines" placeholder="Kavali PACS 1500">${esc(d.lines)}</textarea></label>`
   :`<label>Note / name<input id="p" list="names" value="${esc(d.p)}" placeholder="Member, society or details"></label><datalist id="names">${[...new Set(all().map(e=>e.p))].map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`}
   ${T||ui.edit?'':`<p><button type="button" class="link" data-set="bulk" data-v="${!ui.bulk}">${ui.bulk?'← Single entry':'+ Add many names at once'}</button></p>`}
   <div class="save"><button class="pri">${ui.edit?'Update':k==='R'?'Save money in':k==='P'?'Save money out':'Save transfer'}</button>${ui.edit?'<button type="button" data-act="cancel">Cancel</button>':''}</div></form>
-  ${ui.edit||!recent.length?'':`<div class="card"><h3>Recent entries</h3><ul class="recent">${recent.map(e=>`<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)}${num(e.b)?' · Bank':''}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${e.d>cfg.lock?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`).join('')}</ul><p><a href="#daybook">See all in Day Book →</a></p></div>`}</div>`;
+  ${ui.edit||!recent.length?'':`<div class="card"><h3>Recent entries</h3><ul class="recent">${recent.map(e=>`<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)}${num(e.b)?isTransfer(e)?' · Transfer':' · Bank':''}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${canChange(e)?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`).join('')}</ul><p><a href="#daybook">See all in Day Book →</a></p></div>`}</div>`;
 },
 daybook(){
   const es=between(ui.from,ui.to);
@@ -105,15 +134,15 @@ daybook(){
   const vno={},cnt={};for(const e of all()){const y=+e.d.slice(0,4)-(+e.d.slice(5,7)<4),c=y+e.s;cnt[c]=(cnt[c]||0)+1;vno[e.id]=e.s+'-'+cnt[c]}
   const lines=es.map(e=>{const i=e.s==='R'?0:2;tot[i]+=num(e.c);tot[i+1]+=num(e.b);
     const v=[0,1,2,3].map(j=>j===i&&num(e.c)?fmt(e.c):j===i+1&&num(e.b)?fmt(e.b):'');
-    return [dmy(e.d),vno[e.id],esc(from(e)),esc(hname(e.h)),...v,canWrite&&e.d>cfg.lock?`<button data-edit="${esc(e.id)}" aria-label="Edit">✎</button> <button data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:'']});
+    return [dmy(e.d),vno[e.id],esc(from(e)),esc(hname(e.h)),...v,canChange(e)?`<button data-edit="${esc(e.id)}" aria-label="Edit">✎</button> <button data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:'']});
   const op=cashAt(ui.from),cl=cashAt(ui.to,true);
-  sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank','Payment Cash','Payment Bank'],...es.map(e=>[dmy(e.d),vno[e.id],from(e),hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
+  sheet=[['Day Book',dmy(ui.from),'to',dmy(ui.to)],['Date','Voucher','Particulars','Head','Receipt Cash','Receipt Bank / Transfer','Payment Cash','Payment Bank / Transfer'],...es.map(e=>[dmy(e.d),vno[e.id],from(e),hname(e.h),e.s==='R'?num(e.c):'',e.s==='R'?num(e.b):'',e.s==='P'?num(e.c):'',e.s==='P'?num(e.b):'']),['','','Total','',...tot],['','','Opening cash',op],['','','Closing cash',cl]];
   const dates=[...new Set(es.map(e=>e.d))];
   days=(dates.length?dates:[ui.to]).map(d=>{
     const t=[0,0,0,0],list=es.filter(e=>e.d===d).map(e=>{const i=e.s==='R'?0:2,v=['','','',''];v[i]=num(e.c);v[i+1]=num(e.b);t[i]+=v[i];t[i+1]+=v[i+1];return{p:`${from(e)} (${hname(e.h)})`,v}});
     return{date:dmy(d),list,t,op:cashAt(d),cl:cashAt(d,true)};
   });
-  return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank','Pay Cash','Pay Bank',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
+  return range()+`<div class="card"><p>Opening cash <b>₹${fmt(op)}</b> · Closing cash <b>₹${fmt(cl)}</b></p>${table(['Date','Vch','Particulars','Head','Rcpt Cash','Rcpt Bank / Transfer','Pay Cash','Pay Bank / Transfer',''],[...lines,row(['','','Total','',...tot.map(fmt),''],'t')],[4,5,6,7])}</div>`;
 },
 ledger(){
   const h=ui.head;
@@ -176,13 +205,13 @@ trial(){
   return range()+`<div class="card">${table(['Ledger',...cols.map(t=>t+' ₹')],[...rows.map(r=>[esc(r[0]),...r.slice(1).map(show)]),row(['Total',...T.map(fmt)],'t')],[1,2,3,4])}</div>`;
 },
 heads(){
-  const dis=isAdmin?'':'disabled';
-  const secs=[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
-  if(!secs.some(x=>x[0]===ui.sec)) ui.sec='open';
+  const dis=isAdmin?'':'disabled',log=['maker','🖊️','Maker log','Entries and heads by Makers'];
+  const secs=isMaker?[['heads','📒','Account heads','Add or view ledger heads'],log]:[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],log,['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
+  if(!secs.some(x=>x[0]===ui.sec)) ui.sec=secs[0][0];
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
   open:()=>`<div class="card"><h3>Opening balances (before first entry)</h3>${table(['Ledger','Type','Opening ₹'],[['cash',['Cash in hand','asset']],...Object.entries(heads()).filter(([,v])=>['bank','asset','liability'].includes(v[1]))].map(([k,v])=>[esc(v[0]),TYPES[v[1]],`<input type="number" step="0.01" data-open="${esc(k)}" value="${num(cfg.open[k])}" ${dis}>`]))}</div>`,
-  heads:()=>`<form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><button class="pri" ${dis}>Add</button></div></form>
+  heads:()=>`<form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}${SUBS.map(g=>`<option value="+${g}">Sub-head in ${HEADS[g][0]}</option>`).join('')}</select></label><button class="pri" ${canHead()?'':'disabled'}>Add</button></div></form>
   <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}</div>`,
   books:()=>`<div class="card"><h3>Books & security</h3><p><button data-act="backup">Download full backup</button></p><p class="mu">Signed in: ${esc(me)}. </p>
   <div class="row"><label>Lock entries up to<input type="date" id="lock" value="${esc(cfg.lock)}" ${dis}></label></div>
@@ -190,6 +219,7 @@ heads(){
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
+  maker:makerPane,
   undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
   ai:aiPane,
   news:newsPane,
@@ -199,6 +229,19 @@ heads(){
   ${table(['Email','Role',''],users.map(u=>[esc(u.email),u.email===me?ROLE[u.role]||esc(u.role):`<select data-urole="${esc(u.email)}" aria-label="Role of ${esc(u.email)}">${GIVE.some(g=>g[0]===u.role)?'':'<option value="" selected disabled>Choose</option>'}${roleOpts(u.role)}</select>`,u.email===me?'':`<button type="button" data-udel="${esc(u.email)}" aria-label="Remove">✕</button>`]))}</form>`};
   return pick+panes[ui.sec]();
 }};
+
+// Entries and heads made by Makers, newest first. A Maker is sent only that Maker's own.
+function makerPane(){
+  const people=[...new Set(makerLog.map(l=>l.by))].sort(),who=people.includes(ui.maker)?ui.maker:'',list=makerLog.filter(l=>!who||l.by===who);
+  const DID={add:'Entry added',update:'Entry edited',delete:'Entry deleted',head:'Head created'};
+  const line=l=>{
+    if(l.action==='head') return [when(l.at),esc(l.by),DID.head,'',esc(heads()[l.id]?hname(l.id):l.p),TYPES[htype(l.id)]||'','',''];
+    // With encryption on, the log has no details, so the entry as it is now is shown.
+    const e=l.h?l:rows[l.id]&&{...rows[l.id],a:amt(rows[l.id])};
+    return [when(l.at),esc(l.by),DID[l.action]||esc(l.action),dmy(l.d),e?esc(hname(e.h)):'',e?esc(e.p):'',e&&e.s==='R'?fmt(e.a):'',e&&e.s==='P'?fmt(e.a):''];
+  };
+  return `<div class="card"><h3>Maker log (last 500)</h3>${people.length>1?`<div class="row"><label>Maker<select data-ui="maker"><option value="all">All</option>${people.map(p=>`<option ${p===who?'selected':''}>${esc(p)}</option>`).join('')}</select></label></div>`:''}${list.length?table(['When','Maker','Action','Entry date','Head','Particulars','Receipt ₹','Payment ₹'],list.map(line),[6,7]):'<p class="mu">Nothing recorded yet.</p>'}</div>`;
+}
 
 // Free AI credits of the Coop Audit Desk (Cloudflare), counted by the backend after each reading.
 let aiUse=null,aiBusy=false;
@@ -251,7 +294,7 @@ function aiPane(){
 let otherRange={from:today,to:today},onBook=false;
 function render(){
   if(!ready) return;
-  $('who').innerHTML=`Signed in as ${esc(me)} · ${ROLE[role]||''}${role==='admin'?` <label>View as <select id="viewas">${['admin','viewer','reader','employee','guest'].map(r=>`<option value="${r}" ${r===(viewAs||'admin')?'selected':''}>${ROLE[r]}</option>`).join('')}</select></label>`:''}`;
+  $('who').innerHTML=`Signed in as ${esc(me)} · ${ROLE[role]||''}${role==='admin'?` <label>View as <select id="viewas">${['admin','maker','viewer','reader','employee','guest'].map(r=>`<option value="${r}" ${r===(viewAs||'admin')?'selected':''}>${ROLE[r]}</option>`).join('')}</select></label>`:''}`;
   $('who').classList.toggle('preview',!!viewAs);
   const v=view();
   const link=k=>allowed(k)?`<a href="#${k}" class="${k===v?'on':''}">${VIEWS[k]}</a>`:'';
@@ -287,14 +330,16 @@ document.addEventListener('keydown',ev=>{
 });
 function keep(){if($('form'))for(const el of $('form').querySelectorAll('input,select,textarea'))ui.draft[el.id]=el.value}
 
+const noPreview=()=>{if(viewAs) throw Error('nothing is saved in View as; choose Administrator first')};
 async function save(entries){
+  noPreview();
   const list=[];
   for(const [id,e] of Object.entries(entries)){
     const o={id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x?1:0,m:e.m||''};
     list.push(key?{id,d:o.d,x:o.x,enc:await seal(o)}:o);
   }
   for(let i=0;i<list.length;i+=200) await api('save',{entries:list.slice(i,i+200)});
-  for(const [id,e] of Object.entries(entries)) rows[id]={...e,id};
+  for(const [id,e] of Object.entries(entries)) {rows[id]={...e,id};if(isMaker)mine.add(id)}
 }
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const fail=e=>toast('Failed: '+(e?.message||'check network'),true);
@@ -320,10 +365,18 @@ async function submit(){
         items.push([m[1],+m[2]]);
       }
     }
+    if(ui.mode==='transfer'){
+      if(!d.th||d.th[0]==='+') return toast(d.th?'Add the sub-head first':'Choose the transfer head');
+      if(d.th===d.h) return toast('Both heads are the same');
+    }
     if(!items.length||items.some(x=>x[1]<=0)) return toast('Enter an amount');
     const link=k==='R'&&(d.h==='diary'||d.h==='diary_old')&&!ui.bulk?d.m||'':'';
     for(const [p,v] of items){
-      if(ui.mode==='bank'&&d.h!==d.bank){
+      if(ui.mode==='transfer'){
+        const pair=newId();
+        out[newId()]={d:d.d,s:k,h:d.h,p,c:0,b:v,k:pair,m:link};
+        out[newId()]={d:d.d,s:k==='R'?'P':'R',h:d.th,p:'Transfer: '+p,c:0,b:v,k:pair};
+      }else if(ui.mode==='bank'&&d.h!==d.bank){
         const pair=newId();
         out[newId()]={d:d.d,s:k,h:d.h,p,c:0,b:v,k:pair,m:link};
         out[newId()]={d:d.d,s:k==='R'?'P':'R',h:d.bank,p:(k==='R'?'Into bank: ':'From bank: ')+p,c:0,b:v,k:pair};
@@ -332,7 +385,7 @@ async function submit(){
   }
   await save(out);
   toast(ui.edit?'Updated':'Saved');
-  ui.draft={d:d.d,h:d.h,bank:d.bank,dir:d.dir};
+  ui.draft={d:d.d,h:d.h,bank:d.bank,dir:d.dir,th:d.th};
   if(ui.edit){ui.edit=null;location.hash='daybook'}
   render();
 }
@@ -386,6 +439,10 @@ document.addEventListener('click',async ev=>{
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
     try{await api('user',{email:t.dataset.udel,role:''});await reload();toast('User removed');render()}catch(err){fail(err)}
   }
+  else if(t.dataset.act==='addsub'){
+    keep();t.disabled=true;
+    try{ui.draft.th=await addSub(ui.draft.th.slice(1),ui.draft.subn||'');ui.draft.subn='';render();toast('Sub-head added')}catch(err){t.disabled=false;fail(err)}
+  }
   else if(t.dataset.act==='aiuse'){aiUse=null;render()}
   else if(t.dataset.act==='clearlog'){
     if(!confirm('Clear the whole login log? This cannot be undone.')) return;
@@ -437,7 +494,8 @@ document.addEventListener('submit',async ev=>{
       await setCfg({enc:{salt,check:await seal('ok',k)}});key=k;toast('Encryption is on');render();
     }else{
       const n=$('hn').value.trim();
-      if(n){await setCfg({heads:{...cfg.heads,['u'+newId()]:{n,t:$('ht').value}}});toast('Head added');render()}
+      const t=$('ht').value;
+      if(n){if(t[0]==='+')await addSub(t.slice(1),n);else await addHead({n,t});toast('Head added');render()}
     }
   }catch(e){fail(e)}
   b.disabled=false;
@@ -452,6 +510,7 @@ document.addEventListener('change',async ev=>{
       t.blur();render();
     }
     else if(t.id==='otherh'){if(t.value){keep();ui.draft.h=t.value;t.blur();render()}}
+    else if(t.id==='th'){keep();t.blur();render();$('subn')?.focus()}
     else if(t.id==='d'&&view()==='add'){keep();render()}
     else if(t.dataset.urole){
       const email=t.dataset.urole,name=GIVE.find(g=>g[0]===t.value)[1];
@@ -595,10 +654,10 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
+  const writes=['save','head','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   // The same list as the server's: whatever changes the books or the users needs the passphrase.
-  const guarded=['save','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
+  const guarded=['save','head','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
   if(cfg.pinset&&guarded){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes){toast('Saving…',true);saving++}
   let j;
@@ -615,7 +674,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];mine=new Set(j.mine||[]);makerLog=j.makerLog||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

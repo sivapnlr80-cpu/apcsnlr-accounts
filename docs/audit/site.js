@@ -2,7 +2,7 @@
 // administrator's Sheet (apps-script/Code.gs, "desk") and AI through the website's Worker.
 {
 const $ = id => document.getElementById(id), AI = 'https://connectcoops.sivapnlr80.workers.dev/api/ai', IDLE = 30 * 60e3;
-const ROLE = { admin: 'Administrator', editor: 'Editor', viewer: 'EC member', employee: 'Employee' };
+const ROLE = { admin: 'Administrator', editor: 'Editor', maker: 'Maker', viewer: 'EC member', employee: 'Employee' };
 const keep = { get: k => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch { } } };
 let session = keep.get('desk'), me = '', first = null, token = '', renew = null;
 const fail = (code, message) => Object.assign(new Error(message || code), { code });

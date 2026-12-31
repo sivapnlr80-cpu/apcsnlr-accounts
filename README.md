@@ -41,13 +41,14 @@ Admins add or remove users in Settings. The server sends each role only its own 
 | guest (any Google account) | news and events, and a form to ask for employee access |
 | `employee` | news and events, and yearly income and expenses by head |
 | `viewer` (EC member) | all accounts and the diary abstract, read only, with downloads |
-| `editor`, `admin` | the same, with entry; `admin` also has Settings and access requests |
+| `maker` | the accounts without meetings; adds entries and heads, corrects own entries only. Kept in the Sheet's `MakerLog` tab and shown in Settings > Maker log |
+| `editor`, `admin` | the accounts with meetings, with entry; `admin` also has Settings and access requests |
 
 Heads added in Settings are shown to employees together as "Other". With encryption on, the server cannot read the amounts, so employees get no summary. Do not share the Sheet itself with members.
 
 ## Coop Audit Desk
 
-`docs/audit/` is the audit app: https://connectcoops.sivapnlr80.workers.dev/AuditDesk. Visitors see only its first page. Roles `employee`, `viewer`, `editor` and `admin` can open it, each with their own audits only, kept in the Sheet's `Desk` tab. Never commit a society's data or a backup file here.
+`docs/audit/` is the audit app: https://connectcoops.sivapnlr80.workers.dev/AuditDesk. Visitors see only its first page. Roles `employee`, `viewer`, `maker`, `editor` and `admin` can open it, each with their own audits only, kept in the Sheet's `Desk` tab. Never commit a society's data or a backup file here.
 
 `app.js`, `engine.js` and `format.js` read scans and make the reports; `desk.js` has the guided screens (typing receipts and payments, last year's report page by page). Tests: `node --test "tests/*.test.js"`.
 
