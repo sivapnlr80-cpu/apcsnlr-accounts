@@ -325,7 +325,7 @@ function telegramState() {
 }
 
 function telegramView(s) {
-  return { on: !!s.bot, chats: s.chats };
+  return { on: !!s.bot, chats: s.chats, alert: s.alert || '' };
 }
 
 function telegramCall(bot, method, body) {
@@ -350,9 +350,10 @@ function telegram(req, email) {
       if (!/^\d+:[\w-]{30,}$/.test(bot)) throw new Error('That is not a bot token');
       telegramCall(bot, 'getMe');
     }
+    audit(email, 'config', bot ? 'telegram bot set' : 'telegram bot removed');
     s.bot = bot;
     s.chats = [];
-    audit(email, 'config', bot ? 'telegram bot set' : 'telegram bot removed');
+    delete s.alert;
   } else if (!s.bot) {
     throw new Error('Set up the Telegram bot first');
   } else if (req.op === 'find') {
@@ -363,6 +364,11 @@ function telegram(req, email) {
       const chat = { id: String(c.id), name: c.title || [c.first_name, c.last_name].filter(String).join(' ').trim() || String(c.id), group: c.type !== 'private' };
       s.chats = s.chats.filter((x) => x.id !== chat.id).concat(chat).slice(-200);
     });
+  } else if (req.op === 'alert') {
+    const id = String(req.id || '');
+    if (id && !s.chats.some((c) => c.id === id && !c.group)) throw new Error('Choose a private chat');
+    audit(email, 'config', id ? 'alert chat changed' : 'alert chat removed');
+    s.alert = id;
   } else if (req.op === 'send') {
     const item = (getConfig().events || []).find((x) => x.id === req.id);
     if (!item) throw new Error('This item is no longer there');
@@ -791,6 +797,29 @@ function appendAudit(logs) {
   sh.getRange(last + 1, 1, logs.length, 4).setValues(logs);
 }
 
+// Changes to who can get in or what is protected are also sent to one private Telegram chat.
+function alert_(text) {
+  try {
+    const s = telegramState();
+    if (s.bot && s.alert) telegramCall(s.bot, 'sendMessage', { chat_id: s.alert, text: text });
+  } catch (e) {
+    console.warn('alert not sent: ' + e.message);
+  }
+}
+
+// Add a weekly time trigger for this in the Apps Script editor. It copies the whole sheet, privately, to the owner's Drive.
+function weeklyBackup() {
+  const ss = SpreadsheetApp.getActive();
+  const name = ss.getName() + ' backup ' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  ss.copy(name);
+  audit('weekly trigger', 'backup', name);
+  alert_('Accounts: ' + name + ' saved in Google Drive');
+}
+
 function audit(email, action, details) {
+  // Only the name of a setting is sent, never its value: balances stay out of Telegram.
+  const what = action === 'config' ? (details.match(/^(open|lock|enc|encryption off|edit passphrase set|telegram bot \w+|alert chat \w+)/) || [])[0]
+    : action === 'user' ? details : action === 'clearlog' ? details : '';
+  if (what) alert_('Accounts: ' + what + '\nby ' + email);
   sheet('Audit').appendRow([new Date(), safe(email), action, safe(details.slice(0, 2000))]);
 }
