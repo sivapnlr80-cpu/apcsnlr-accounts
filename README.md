@@ -70,3 +70,5 @@ After changing a file in `docs/audit`, raise its `?v=` number in `index.html` an
 After changing `Code.gs`: Deploy → Manage deployments → edit → New version.
 
 Settings can set a passphrase that is asked before saving entries, Day Book and Diary changes, changing the lock date, opening balances or account heads, adding or removing users, turning encryption off and clearing the login log (checked by the server). Each person who can enter may set up passkeys (fingerprint, screen lock, Google Password Manager) in Settings to use in its place; the server checks the signature, and removing the user removes them. News and events do not need it. It does not encrypt data.
+
+Weekly backup file: an admin chooses a folder (or Downloads) in Settings > Backup & security. It is saved once a week when an admin opens the accounts on that device.

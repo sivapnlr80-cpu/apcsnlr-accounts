@@ -215,7 +215,7 @@ heads(){
   open:()=>`<div class="card"><h3>Opening balances (before first entry)</h3>${table(['Ledger','Type','Opening ₹'],[['cash',['Cash in hand','asset']],...Object.entries(heads()).filter(([,v])=>['bank','asset','liability'].includes(v[1]))].map(([k,v])=>[esc(v[0]),TYPES[v[1]],`<input type="number" step="0.01" data-open="${esc(k)}" value="${num(cfg.open[k])}" ${dis}>`]))}</div>`,
   heads:()=>`<form class="card" id="newhead"><h3>New account head</h3><div class="row"><label>Name<input id="hn" required></label><label>Type<select id="ht">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}${SUBS.map(g=>`<option value="+${g}">Sub-head in ${HEADS[g][0]}</option>`).join('')}</select></label><button class="pri" ${canHead()?'':'disabled'}>Add</button></div></form>
   <div class="card"><h3>All heads</h3>${table(['Head','Type'],Object.values(heads()).map(v=>[esc(v[0]),TYPES[v[1]]||'']))}</div>`,
-  books:()=>`<div class="card"><h3>Books & security</h3><p><button data-act="backup">Download full backup</button></p><p class="mu">Signed in: ${esc(me)}. </p>
+  books:()=>`${isAdmin?backupPane():''}<div class="card"><h3>Books & security</h3><p><button data-act="backup">Download full backup</button></p><p class="mu">Signed in: ${esc(me)}. </p>
   <div class="row"><label>Lock entries up to<input type="date" id="lock" value="${esc(cfg.lock)}" ${dis}></label></div>
   ${isAdmin?`<form id="pinf" class="row">${cfg.pinset?'<label>Previous passphrase<input type="password" id="oldpin" autocomplete="off" required></label>':''}<label>${cfg.pinset?'New passphrase':'Passphrase'} for entry and changes (${cfg.pinset?'ON':'OFF'}, 8+ characters)<input type="password" id="pin" autocomplete="new-password" minlength="8" required></label><button class="pri">${cfg.pinset?'Change':'Set'}</button></form>`:''}
   ${isAdmin?`<div class="row"><label>Import backup file<input type="file" id="imp" accept=".json"></label></div>
@@ -389,6 +389,55 @@ async function save(entries){
   for(let i=0;i<list.length;i+=200) await api('save',{entries:list.slice(i,i+200)});
   for(const [id,e] of Object.entries(entries)) {rows[id]={...e,id};if(isMaker)mine.add(id)}
 }
+// Weekly backup of an admin's device: into a chosen folder where the browser can, else into Downloads.
+// It runs when the app is open and a week has passed. The folder and the date stay on this device.
+const WEEK=7*864e5,BK={due:false,busy:false};
+const backupName=()=>`APCSNLR_backup_${today}.json`,backupText=()=>JSON.stringify({config:{...cfg,enc:undefined},entries:all(),diary:Object.values(diary)});
+const bkState=()=>JSON.parse(localStorage.getItem('backup')||'null');
+const bkSave=o=>localStorage.setItem('backup',JSON.stringify(o));
+async function writeBackup(ask){
+  const s=bkState(),name=backupName(),text=backupText();
+  if(s.to==='folder'){
+    const dir=await keyStore('readonly',t=>t.get('folder'));
+    if(!dir) throw Error('choose the backup folder again');
+    let ok=await dir.queryPermission({mode:'readwrite'});
+    if(ok!=='granted'&&ask) ok=await dir.requestPermission({mode:'readwrite'});
+    if(ok!=='granted') return false;
+    const file=await dir.getFileHandle(name,{create:true}),w=await file.createWritable();
+    await w.write(text);await w.close();
+    if(await(await file.getFile()).text()!==text) throw Error('the backup file could not be checked');
+  }else await download(name,text);
+  bkSave({...s,at:Date.now()});BK.due=false;
+  return true;
+}
+async function weekly(){
+  const s=bkState();
+  if(!s||!isAdmin||viewAs||!ready||stale||BK.busy||Date.now()-s.at<WEEK) return;
+  BK.busy=true;
+  try{
+    if(await writeBackup()) toast('Weekly backup saved');
+    else if(!BK.due){BK.due=true;refresh()}
+  }catch(e){if(!BK.due){BK.due=true;refresh()}}
+  finally{BK.busy=false}
+}
+async function backupSet(act){
+  if(act==='bkoff'){localStorage.removeItem('backup');BK.due=false;await keyStore('readwrite',t=>t.delete('folder'));render();return toast('Weekly backup is off on this device')}
+  if(act==='bkfolder'){
+    const dir=await window.showDirectoryPicker({id:'backup',mode:'readwrite',startIn:'documents'});
+    await keyStore('readwrite',t=>t.put(dir,'folder'));bkSave({to:'folder',name:dir.name,at:0});
+  }
+  if(act==='bkdown') bkSave({to:'downloads',at:0});
+  if(await writeBackup(true)) toast('Backup saved');else toast('Allow the folder to save the backup');
+  render();
+}
+const backupCard=()=>isAdmin&&BK.due?'<p class="card warn">💾 The weekly backup is due. <button type="button" class="pri" data-act="bknow">Save backup now</button></p>':'';
+function backupPane(){
+  const s=bkState(),pick=!!window.showDirectoryPicker;
+  const set=`${pick?`<button type="button" class="${s?'':'pri'}" data-act="bkfolder">${s?.to==='folder'?'Change folder':'Choose a folder'}</button>`:''}${s?.to==='downloads'?'':`<button type="button" class="${s||pick?'':'pri'}" data-act="bkdown">Use the Downloads folder</button>`}`;
+  return `<div class="card"><h3>Weekly backup: ${s?'ON':'OFF'}</h3><p class="mu">Once a week, when an admin opens the accounts on this device, a backup file is saved by itself. Choose a folder that only you can open: the file can be read by anyone who has it.</p>
+  ${s?`<p>Folder <b>${esc(s.to==='folder'?s.name:'Downloads')}</b> · Last backup <b>${s.at?when(s.at):'not yet'}</b>${s.at?` · Next after <b>${dmy(iso(new Date(s.at+WEEK)))}</b>`:''}</p>`:''}
+  <div class="row">${s?'<button type="button" class="pri" data-act="bknow">Save backup now</button>':''}${set}${s?'<button type="button" class="danger" data-act="bkoff">Turn off</button>':''}</div></div>`;
+}
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const fail=e=>toast('Failed: '+(e?.message||'check network'),true);
 
@@ -534,7 +583,10 @@ document.addEventListener('click',async ev=>{
     excel().then(()=>(view()==='daybook'?exportDaybookXlsx(days,`APCSNLR_daybook_${ui.from}_${ui.to}.xlsx`):exportXlsx(sheet,VIEWS[view()].replace(/[^\w &]/g,'').slice(0,30),`APCSNLR_${view()}_${ui.from}_${ui.to}.xlsx`))).catch(fail);
   }
   else if(t.dataset.act==='pdf') (view()==='daybook'?exportDaybookPdf:exportPdf)(view()==='daybook'?days:sheet,`APCSNLR_${view()}_${ui.from}_${ui.to}`);
-  else if(t.dataset.act==='backup') download(`APCSNLR_backup_${today}.json`,JSON.stringify({config:{...cfg,enc:undefined},entries:all(),diary:Object.values(diary)}));
+  else if(t.dataset.act==='backup') download(backupName(),backupText());
+  else if(['bkfolder','bkdown','bkoff','bknow'].includes(t.dataset.act)){
+    try{await backupSet(t.dataset.act)}catch(err){if(err?.name!=='AbortError')fail(err)}
+  }
 });
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();
@@ -807,7 +859,7 @@ function load(){
     const j=await api('load');
     const wasStale=stale;stale=false;
     if(token||device)try{localStorage.setItem(SAVED,JSON.stringify(j))}catch{}
-    if(await apply(j)){if(wasStale)$('msg').style.display='none';offerBio()}
+    if(await apply(j)){if(wasStale)$('msg').style.display='none';offerBio();weekly()}
   })().finally(()=>loading=null));
 }
 // After a change, read again even if a read was already on the way.
