@@ -2,6 +2,9 @@
 const test = require('node:test'), eq = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), crypto = require('node:crypto'), path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r/g, '');
 
+// Apps Script gives and takes bytes as -128 to 127.
+const signed = (b) => Array.from(b, (x) => (x > 127 ? x - 256 : x));
+
 function backend() {
   const sheets = {}, cache = new Map();
   const strip = (v) => (typeof v === 'string' && v[0] === "'" ? v.slice(1) : v);
@@ -25,7 +28,7 @@ function backend() {
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
     ContentService: { MimeType: {}, createTextOutput: (s) => ({ s, setMimeType() { return this; } }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty() {} }) },
-    Utilities: { DigestAlgorithm: {}, computeDigest: (a, s) => crypto.createHash('sha256').update(s).digest(), base64Encode: (b) => Buffer.from(b).toString('base64'), getUuid: () => crypto.randomUUID(), formatDate: () => '2026-12-31' },
+    Utilities: { DigestAlgorithm: {}, Charset: {}, computeDigest: (a, s) => signed(crypto.createHash('sha256').update(Array.isArray(s) ? Buffer.from(s) : s).digest()), base64Decode: (t) => signed(Buffer.from(t, 'base64')), base64Encode: (b) => Buffer.from(b).toString('base64'), getUuid: () => crypto.randomUUID(), formatDate: () => '2026-12-31' },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'admin@example.test' }) },
   };
   vm.createContext(ctx);
@@ -155,6 +158,48 @@ test('a Maker entry counts only after an admin passes it with the passphrase', (
   const d = [item('d')];
   call({ action: 'config', pass: PASS, config: { lock: '2026-06-30' } });
   eq.match(call({ action: 'pass', pass: PASS, items: d }).error, /locked/);
+});
+
+const SITE = 'https://sivapnlr80-cpu.github.io', hash = (x) => crypto.createHash('sha256').update(x).digest();
+const passkey = () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), id = crypto.randomBytes(32).toString('base64');
+  const sign = (challenge, o = {}) => {
+    const client = JSON.stringify({ type: 'webauthn.get', challenge: challenge.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''), origin: SITE, crossOrigin: false, ...o.client });
+    const data = Buffer.concat([hash(o.rp || 'sivapnlr80-cpu.github.io'), Buffer.from([o.flags ?? 5, 0, 0, 0, 0])]);
+    return { id, client, data: data.toString('base64'), sig: crypto.sign('sha256', Buffer.concat([data, hash(client)]), privateKey).toString('base64') };
+  };
+  return { id, key: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), sign };
+};
+test('a passkey works in place of the passphrase, only for its owner and once per challenge', () => {
+  const { call } = makers(), k = passkey(), add = { action: 'passkey', op: 'add', id: k.id, key: k.key, name: 'Android' };
+  call({ action: 'pin', pin: PASS });
+  const ch = (token = 'mk') => call({ token, action: 'load' }).challenge;
+  const save = (pass, token = 'mk') => call({ token, action: 'save', pass, entries: [{ ...entry, id: 'p' + Math.random().toString(36).slice(2) }] });
+  eq.equal(call({ token: 'mk', ...add }).error, 'Wrong passphrase');
+  eq.equal(call({ token: 'mk', ...add, pass: PASS, key: k.key.slice(0, -8) + 'AAAAAAA=' }).error, 'Bad passkey');
+  eq.equal(save(k.sign(ch())).error, 'Wrong passphrase');
+  eq.equal(call({ token: 'mk', ...add, pass: PASS }).ok, true);
+  for (let i = 0; i < 25; i++) eq.equal(save(k.sign(ch())).ok, true);
+  const c = ch(), good = k.sign(c), r = save(good);
+  eq.match(r.grant, /^grant:/);
+  eq.equal(save(good).error, 'Wrong passphrase');
+  eq.equal(save(r.grant).ok, true);
+  eq.equal(save(r.grant, 'mk2').error, 'Wrong passphrase');
+  eq.equal(save('grant:x').error, 'Wrong passphrase');
+  eq.equal(save(k.sign(ch('mk2')), 'mk2').error, 'Wrong passphrase');
+  eq.equal(save(k.sign(ch('mk2'))).error, 'Wrong passphrase');
+  for (const o of [{ client: { origin: 'https://evil.example' } }, { client: { type: 'webauthn.create' } }, { client: { crossOrigin: true } }, { rp: 'evil.example' }, { flags: 1 }, { flags: 4 }]) eq.equal(save(k.sign(ch(), o)).error, 'Wrong passphrase', JSON.stringify(o));
+  const other = passkey().sign(ch());
+  eq.equal(save({ ...other, id: k.id }).error, 'Wrong passphrase');
+  const s = k.sign(ch());
+  eq.equal(save({ ...s, client: s.client.replace('}', ',"a":1}') }).error, 'Wrong passphrase');
+  eq.equal(save({ ...k.sign(ch()), sig: 'MAYCAQACAQA=' }).error, 'Wrong passphrase');
+  eq.match(call({ action: 'pin', pin: PASS + 'x', old: 'grant:x' }).error, /previous/);
+  eq.equal(call({ token: 'mk2', action: 'passkey', op: 'remove', id: k.id }).ok, true);
+  eq.equal(call({ token: 'mk', action: 'load' }).passkeys.length, 1);
+  call({ action: 'user', pass: PASS, email: 'mk@example.test', role: '' });
+  call({ action: 'user', pass: PASS, email: 'mk@example.test', role: 'maker' });
+  eq.equal(save(k.sign(ch())).error, 'Wrong passphrase');
 });
 
 // ---------- client

@@ -49,12 +49,16 @@ function doPost(ev) {
     // A Maker adds entries and heads only, and may correct what that Maker entered.
     const maker = role === 'maker';
     // Everything that changes the books, or who may change them, needs the passphrase. News and events do not.
-    const guarded = ['save', 'pass', 'head', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
-    if (guarded && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
+    const guarded = ['save', 'pass', 'head', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'passkey' && req.op === 'add') || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
+    if (guarded && !pinOk(req.pass, email)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     if (req.action === 'aiuse') return reply(role === 'admin' ? aiUse() : { error: 'Not allowed' });
     if (req.action === 'telegram') return reply(role === 'admin' ? telegram(req, email) : { error: 'Not allowed' });
+    if (req.action === 'passkey' && !(canWrite || maker)) return reply({ error: 'Not allowed' });
+    if (req.action === 'passkey' && req.op === 'challenge') return reply({ challenge: newChallenge(email) });
+    // One passkey check covers the next few minutes, as typing the passphrase does on the page.
+    const grant = guarded && req.pass && typeof req.pass === 'object' ? newGrant(email) : undefined;
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     let device, id;
@@ -62,6 +66,7 @@ function doPost(ev) {
       if (req.action === 'enroll') device = enroll(email);
       else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
       else if (req.action === 'save' && (canWrite || maker)) saveEntries(req.entries, email, maker);
+      else if (req.action === 'passkey') savePasskey(req, email, role);
       else if (req.action === 'pass' && role === 'admin') passEntries(req, email);
       else if (req.action === 'head' && (role === 'admin' || maker)) saveHead(req.head, email, maker);
       else if (req.action === 'diary' && canWrite) saveDiary(req.rows, email);
@@ -78,7 +83,7 @@ function doPost(ev) {
     } finally {
       lock.releaseLock();
     }
-    return reply({ ok: true, device: device, id: id });
+    return reply({ ok: true, device: device, id: id, grant: grant });
   } catch (e) {
     return reply({ error: e.message });
   }
@@ -96,7 +101,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' || role === 'maker' ? [] : readMeetings(), waiting: admin ? waitingEntries() : undefined, mine: role === 'maker' ? entriesBy(email) : undefined, makerLog: admin ? readMakerLog() : role === 'maker' ? readMakerLog(email) : [], users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' || role === 'maker' ? [] : readMeetings(), passkeys: admin || role === 'editor' || role === 'maker' ? passkeysOf(email) : [], challenge: admin || role === 'editor' || role === 'maker' ? newChallenge(email) : '', waiting: admin ? waitingEntries() : undefined, mine: role === 'maker' ? entriesBy(email) : undefined, makerLog: admin ? readMakerLog() : role === 'maker' ? readMakerLog(email) : [], users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -593,7 +598,10 @@ function saveUser(req, email) {
     sh.appendRow([safe(user), role]);
     dropRequest(user);
   }
-  else dropDevices((r) => r[1] === user);
+  else {
+    dropDevices((r) => r[1] === user);
+    dropPasskeys((r) => String(r[1]) === user);
+  }
   audit(email, 'user', user + ' ' + (role || 'removed'));
 }
 
@@ -684,11 +692,174 @@ function pinRow() {
 }
 
 // Second check before changing books; only a salted hash is stored.
-function pinOk(pass) {
+function pinOk(pass, email) {
   const i = pinRow();
   if (i < 0) return true;
+  if (pass && typeof pass === 'object') return !!email && passkeyOk(pass, email);
+  if (String(pass || '').indexOf('grant:') === 0) return !!email && CacheService.getScriptCache().get('pg_' + sha(pass)) === email;
   const pin = JSON.parse(sheet('Config').getDataRange().getValues()[i][1]);
   return sha(pin.salt + String(pass || '')) === pin.hash;
+}
+
+// ---------- Passkeys: a fingerprint, face, screen lock or Google Password Manager in place of the passphrase.
+const SITE = 'https://sivapnlr80-cpu.github.io';
+
+function passkeySheet() {
+  const ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName('Passkeys') || ss.insertSheet('Passkeys').appendRow(['id', 'email', 'public key', 'device', 'added']);
+}
+
+const passkeysOf = (email) => !sheet('Passkeys') ? [] : passkeySheet().getDataRange().getValues().slice(1)
+  .filter((r) => String(r[1]) === email).map((r) => ({ id: String(r[0]), n: String(r[3]), at: Number(r[4]) }));
+
+function dropPasskeys(match) {
+  if (!sheet('Passkeys')) return;
+  const sh = passkeySheet();
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) if (match(data[i])) sh.deleteRow(i + 1);
+}
+
+function savePasskey(req, email, role) {
+  const id = String(req.id || '');
+  if (!/^[A-Za-z0-9+\/=]{16,700}$/.test(id)) throw new Error('Bad passkey');
+  if (req.op === 'remove') {
+    dropPasskeys((r) => String(r[0]) === id && String(r[1]) === email);
+    return audit(email, 'passkey', 'removed');
+  }
+  if (req.op !== 'add') throw new Error('Not allowed');
+  keyPoint(req.key);
+  const all = passkeySheet().getDataRange().getValues().slice(1);
+  if (all.some((r) => String(r[0]) === id)) throw new Error('This passkey is already there');
+  if (all.filter((r) => String(r[1]) === email).length >= 10) throw new Error('Remove an old passkey first');
+  passkeySheet().appendRow([safe(id), safe(email), safe(String(req.key)), safe(String(req.name || 'Device').slice(0, 40)), Date.now()]);
+  audit(email, 'passkey', 'added');
+}
+
+function newChallenge(email) {
+  const c = sha(Utilities.getUuid() + Utilities.getUuid());
+  CacheService.getScriptCache().put('pc_' + c, email, 600);
+  return c;
+}
+
+function newGrant(email) {
+  const g = 'grant:' + Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getScriptCache().put('pg_' + sha(g), email, 600);
+  return g;
+}
+
+const signedBytes = (list) => Array.from(list, (b) => (b > 127 ? b - 256 : b));
+const plainBytes = (list) => Array.from(list, (b) => (b < 0 ? b + 256 : b));
+const hexOf = (list) => plainBytes(list).map((b) => ('0' + b.toString(16)).slice(-2)).join('');
+
+// The answer must be for a challenge given to this person, used once, from this site, with the person verified.
+function passkeyOk(p, email) {
+  try {
+    const row = sheet('Passkeys') && passkeySheet().getDataRange().getValues().slice(1).find((r) => String(r[0]) === String(p.id) && String(r[1]) === email);
+    const client = JSON.parse(String(p.client));
+    const cache = CacheService.getScriptCache();
+    const c = String(client.challenge).replace(/-/g, '+').replace(/_/g, '/') + '=';
+    if (!row || cache.get('pc_' + c) !== email) return false;
+    cache.remove('pc_' + c);
+    const alg = Utilities.DigestAlgorithm.SHA_256;
+    const data = plainBytes(Utilities.base64Decode(String(p.data)));
+    const site = hexOf(Utilities.computeDigest(alg, SITE.replace('https://', '')));
+    if (client.type !== 'webauthn.get' || client.origin !== SITE || client.crossOrigin === true) return false;
+    // Flags: 1 the person was present, 4 the person was verified.
+    if (data.length < 37 || hexOf(data.slice(0, 32)) !== site || (data[32] & 5) !== 5) return false;
+    const hash = plainBytes(Utilities.computeDigest(alg, String(p.client), Utilities.Charset.UTF_8));
+    return ecVerify(keyPoint(row[2]), Utilities.computeDigest(alg, signedBytes(data.concat(hash))), plainBytes(Utilities.base64Decode(String(p.sig))));
+  } catch (e) {
+    console.warn('passkey: ' + e.message);
+    return false;
+  }
+}
+
+// ES256 (ECDSA on P-256), which Apps Script has no function for.
+const big = (hex) => BigInt('0x' + hex);
+const EC = {
+  p: big('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: big('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  b: big('5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b'),
+  g: [big('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), big('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')],
+};
+const [ZERO, ONE, TWO, THREE, FOUR, EIGHT] = [0, 1, 2, 3, 4, 8].map((x) => BigInt(x));
+const mod = (a, m) => { const r = a % m; return r < ZERO ? r + m : r; };
+
+function inverse(a, m) {
+  let [r0, r1, s0, s1] = [m, mod(a, m), ZERO, ONE];
+  while (r1 !== ZERO) {
+    const q = r0 / r1;
+    [r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1];
+  }
+  return mod(s0, m);
+}
+
+function keyPoint(text) {
+  const hex = hexOf(Utilities.base64Decode(String(text)));
+  const head = '3059301306072a8648ce3d020106082a8648ce3d03010703420004';
+  if (hex.length !== head.length + 128 || hex.indexOf(head) !== 0) throw new Error('Bad passkey');
+  const x = big(hex.slice(head.length, head.length + 64));
+  const y = big(hex.slice(head.length + 64));
+  if (x >= EC.p || y >= EC.p || mod(y * y - (x * x * x - THREE * x + EC.b), EC.p) !== ZERO) throw new Error('Bad passkey');
+  return [x, y];
+}
+
+// Points as [X, Y, Z], where x = X / Z^2 and y = Y / Z^3; null is the point at infinity.
+function ecDouble(a) {
+  if (!a || a[1] === ZERO) return null;
+  const p = EC.p;
+  const [x, y, z] = a;
+  const zz = mod(z * z, p);
+  const yy = mod(y * y, p);
+  const s = mod(FOUR * x * yy, p);
+  const m = mod(THREE * (x - zz) * (x + zz), p);
+  const x3 = mod(m * m - TWO * s, p);
+  return [x3, mod(m * (s - x3) - EIGHT * yy * yy, p), mod(TWO * y * z, p)];
+}
+
+function ecAdd(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const p = EC.p;
+  const za = mod(a[2] * a[2], p);
+  const zb = mod(b[2] * b[2], p);
+  const u = mod(a[0] * zb, p);
+  const s = mod(a[1] * zb * b[2], p);
+  const h = mod(b[0] * za - u, p);
+  const r = mod(b[1] * za * a[2] - s, p);
+  if (h === ZERO) return r === ZERO ? ecDouble(a) : null;
+  const hh = mod(h * h, p);
+  const hhh = mod(h * hh, p);
+  const x = mod(r * r - hhh - TWO * u * hh, p);
+  return [x, mod(r * (u * hh - x) - s * hhh, p), mod(h * a[2] * b[2], p)];
+}
+
+function ecVerify(key, hash, sig) {
+  // DER: 30 len 02 len r 02 len s
+  const part = (at) => {
+    if (sig[at] !== 2 || !sig[at + 1] || at + 2 + sig[at + 1] > sig.length) throw new Error('Bad signature');
+    return [big(hexOf(sig.slice(at + 2, at + 2 + sig[at + 1]))), at + 2 + sig[at + 1]];
+  };
+  if (sig[0] !== 48 || sig[1] !== sig.length - 2) return false;
+  const [r, next] = part(2);
+  const [s, end] = part(next);
+  if (end !== sig.length || r <= ZERO || r >= EC.n || s <= ZERO || s >= EC.n) return false;
+  const w = inverse(s, EC.n);
+  const bits = (v) => ('0'.repeat(256) + v.toString(2)).slice(-256);
+  const u1 = bits(mod(big(hexOf(hash)) * w, EC.n));
+  const u2 = bits(mod(r * w, EC.n));
+  const g = [EC.g[0], EC.g[1], ONE];
+  const q = [key[0], key[1], ONE];
+  const both = ecAdd(g, q);
+  let sum = null;
+  for (let i = 0; i < 256; i++) {
+    sum = ecDouble(sum);
+    const add = u1[i] === '1' ? (u2[i] === '1' ? both : g) : u2[i] === '1' ? q : null;
+    sum = ecAdd(sum, add);
+  }
+  if (!sum) return false;
+  const z = inverse(sum[2], EC.p);
+  return mod(mod(sum[0] * z * z, EC.p), EC.n) === r;
 }
 
 function savePin(pass, email) {

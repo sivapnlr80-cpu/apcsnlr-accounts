@@ -15,7 +15,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,isMaker=false,mine=new Set(),makerLog=[],waiting={},me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,isMaker=false,mine=new Set(),makerLog=[],waiting={},passkeys=[],challenge='',challengeAt=0,me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
 const ROLE={admin:'Administrator',editor:'Editor',maker:'Maker',viewer:'EC member',reader:'Viewer',employee:'Member',guest:'Guest'};
 // Roles an admin can give. 'viewer' is the stored name of an EC member, 'reader' of a Viewer.
 const GIVE=[['employee','Member','yearly summary, news'],['viewer','EC Member','all accounts and meetings'],['reader','Viewer','all accounts, no meetings'],['maker','Maker','entries and new heads'],['editor','Editor','can enter'],['admin','Admin','everything']];
@@ -207,8 +207,8 @@ trial(){
   return range()+`<div class="card">${table(['Ledger',...cols.map(t=>t+' ₹')],[...rows.map(r=>[esc(r[0]),...r.slice(1).map(show)]),row(['Total',...T.map(fmt)],'t')],[1,2,3,4])}</div>`;
 },
 heads(){
-  const dis=isAdmin?'':'disabled',log=['maker','🖊️','Maker log','Entries and heads by Makers'];
-  const secs=isMaker?[['heads','📒','Account heads','Add or view ledger heads'],log]:[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['pass','✅','Pass entries',`${vouchers().length} waiting`],log,['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
+  const dis=isAdmin?'':'disabled',log=['maker','🖊️','Maker log','Entries and heads by Makers'],keys=['keys','👆','Fingerprint / passkey','Use in place of the passphrase'];
+  const secs=isMaker?[['heads','📒','Account heads','Add or view ledger heads'],keys,log]:[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],keys,...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['pass','✅','Pass entries',`${vouchers().length} waiting`],log,['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec=secs[0][0];
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -222,6 +222,7 @@ heads(){
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
   maker:makerPane,
+  keys:keysPane,
   pass:passPane,
   undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),waits(e)?'Waiting':!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
   ai:aiPane,
@@ -267,6 +268,13 @@ async function passNow(reject){
   for(const e of list) rows[e.id].x=reject?1:0;
   ui.pass.clear();render();toast(reject?'Rejected':'Passed into the accounts');
   reload().catch(()=>{});
+}
+
+function keysPane(){
+  const able=!!window.PublicKeyCredential;
+  return `<div class="card"><h3>Fingerprint / passkey</h3><p class="mu">Use your fingerprint, face or screen lock on the phone, and Google Password Manager or Windows Hello on the computer, in place of typing the passphrase. The passphrase is asked once to set it up, and always works too.</p>
+  ${!cfg.pinset?'<p class="out">No passphrase is set, so nothing is asked now.</p>':able?`<p><button type="button" class="pri" data-act="addkey">Set up on this device</button></p>`:'<p class="out">This browser does not support passkeys.</p>'}
+  ${passkeys.length?table(['Your passkeys','Added',''],passkeys.map(k=>[esc(k.n),when(k.at),`<button type="button" data-dropkey="${esc(k.id)}">Remove</button>`])):''}</div>`;
 }
 
 // Entries and heads made by Makers, newest first. A Maker is sent only that Maker's own.
@@ -485,6 +493,11 @@ document.addEventListener('click',async ev=>{
     try{await passNow(t.dataset.act==='reject')}catch(err){fail(err);reload().catch(()=>{})}
     t.disabled=false;
   }
+  else if(t.dataset.act==='addkey'||t.dataset.dropkey){
+    if(t.dataset.dropkey&&!confirm('Remove this passkey? The passphrase will be asked on that device.')) return;
+    t.disabled=true;
+    try{await(t.dataset.dropkey?dropPasskey(t.dataset.dropkey):addPasskey())}catch(err){t.disabled=false;fail(err?.name==='NotAllowedError'?Error('it was cancelled or took too long'):err?.name==='InvalidStateError'?Error('this device already has your passkey'):err)}
+  }
   else if(t.dataset.act==='addsub'){
     keep();t.disabled=true;
     try{ui.draft.th=await addSub(ui.draft.th.slice(1),ui.draft.subn||'');ui.draft.subn='';render();toast('Sub-head added')}catch(err){t.disabled=false;fail(err)}
@@ -678,13 +691,44 @@ function unlockForm(){
 }
 
 let token=sessionStorage.getItem('t')||'',idle;
-let editPass='',saving=0;
-const askPass=()=>new Promise((ok,no)=>{
+let editPass='',grantAt=0,saving=0;
+// A passkey is asked at once only where it was used before; elsewhere the box offers it beside the passphrase.
+const unweb=s=>s.replace(/-/g,'+').replace(/_/g,'/'),bytes=s=>Uint8Array.from(atob(unweb(s)),c=>c.charCodeAt(0));
+async function usePasskey(){
+  const fresh=challenge&&Date.now()-challengeAt<48e4,c=fresh?challenge:(await api('passkey',{op:'challenge'})).challenge;
+  challenge='';
+  const a=await navigator.credentials.get({publicKey:{challenge:bytes(c),allowCredentials:passkeys.map(k=>({type:'public-key',id:bytes(k.id)})),userVerification:'required',timeout:60000}});
+  localStorage.setItem('passkey','1');
+  return {id:b64(a.rawId),data:b64(a.response.authenticatorData),client:td.decode(a.response.clientDataJSON),sig:b64(a.response.signature)};
+}
+const hasPasskey=()=>!!window.PublicKeyCredential&&passkeys.length>0;
+async function askPass(){
+  if(hasPasskey()&&localStorage.getItem('passkey')) try{return await usePasskey()}catch{}
+  return passBox();
+}
+async function addPasskey(){
+  noPreview();
+  if(!cfg.pinset) throw Error('set the passphrase first');
+  const user=await crypto.subtle.digest('SHA-256',te.encode('entry:'+me));
+  const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'APCSNLR Accounts'},user:{id:user,name:me,displayName:'APCSNLR accounts, entries'},pubKeyCredParams:[{type:'public-key',alg:-7}],excludeCredentials:passkeys.map(k=>({type:'public-key',id:bytes(k.id)})),authenticatorSelection:{residentKey:'required',userVerification:'required'}}});
+  const name=/iPhone|iPad/.exec(navigator.userAgent)?.[0]||navigator.userAgentData?.platform||(/Android|Windows|Mac/.exec(navigator.userAgent)?.[0])||'Device';
+  await api('passkey',{op:'add',id:b64(c.rawId),key:b64(c.response.getPublicKey()),name});
+  localStorage.setItem('passkey','1');
+  await reload();render();toast('Passkey added. It is asked in place of the passphrase.');
+}
+async function dropPasskey(id){
+  noPreview();
+  await api('passkey',{op:'remove',id});
+  await reload();render();toast('Passkey removed');
+}
+const passBox=()=>new Promise((ok,no)=>{
   const d=document.createElement('dialog');d.className='card';
-  d.innerHTML='<label>Passphrase<input type="password" autocomplete="off"></label><div class="row"><button type="button" class="pri">OK</button><button type="button">Cancel</button></div>';
+  d.innerHTML='<label>Passphrase<input type="password" autocomplete="off"></label><div class="row"><button type="button" class="pri">OK</button><button type="button">Cancel</button></div>'+(hasPasskey()?'<p><button type="button" class="pk">👆 Use fingerprint / passkey</button></p>':'');
   document.body.append(d);
   const i=d.querySelector('input'),[yes,cancel]=d.querySelectorAll('button');
   const done=v=>{d.close();d.remove();v?ok(v):no(Error('passphrase needed'))};
+  const pk=d.querySelector('.pk');
+  if(pk) pk.onclick=async()=>{pk.disabled=true;try{done(await usePasskey())}catch{pk.disabled=false;toast('Fingerprint / passkey was not used. Type the passphrase.')}};
   yes.onclick=()=>done(i.value);cancel.onclick=()=>done('');
   i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done(i.value)}};
   d.oncancel=e=>{e.preventDefault();done('')};
@@ -708,14 +752,17 @@ async function api(action,body={}){
   const writes=['save','pass','head','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   // The same list as the server's: whatever changes the books or the users needs the passphrase.
-  const guarded=['save','pass','head','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
+  const guarded=['save','pass','head','diary','user','decrypt','clearlog'].includes(action)||action==='passkey'&&body.op==='add'||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
+  // What a passkey check opened lasts ten minutes on the server.
+  if(String(editPass).startsWith('grant:')&&Date.now()-grantAt>54e4) editPass='';
   if(cfg.pinset&&guarded){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes){toast('Saving…',true);saving++}
   let j;
   try{j=await post(action,{action,...(device?{device}:{token}),...body})}finally{if(writes)saving--}
   if(writes) $('msg').style.display='none';
+  if(typeof editPass==='object'){editPass=j.grant||'';grantAt=Date.now()}
   if(j.error==='auth'){if(device)localStorage.removeItem('bio');logout(true);throw Error('sign in again')}
-  if(j.error){if(j.error==='Wrong passphrase')editPass='';throw Error(j.error)}
+  if(j.error){if(j.error==='Wrong passphrase'){editPass='';if(typeof body.pass==='object')throw Error('passkey not accepted, try again')}throw Error(j.error)}
   return j;
 }
 async function setCfg(patch){await api('config',{config:patch});Object.assign(cfg,patch)}
@@ -725,7 +772,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];mine=new Set(j.mine||[]);makerLog=j.makerLog||[];waiting=j.waiting||{};role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];mine=new Set(j.mine||[]);makerLog=j.makerLog||[];waiting=j.waiting||{};passkeys=j.passkeys||[];challenge=stale?'':j.challenge||'';challengeAt=Date.now();role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;
