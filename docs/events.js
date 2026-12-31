@@ -22,7 +22,7 @@ function tgPick(id){
   d.addEventListener('close',()=>d.remove());
   document.body.append(d);d.showModal();
 }
-const tgCard=()=>tg.on?`<div class="card"><h3>Telegram bot</h3><p>${tg.chats.length?tg.chats.map(c=>esc(c.name)+(c.group?' (group)':'')).join(', '):'No chats yet.'}</p><p class="mu">Add the bot to the group, or ask a person to open the bot and press Start. Then tap Find chats.</p><div class="row"><button type="button" data-tg="find">Find chats</button><button type="button" class="danger" data-tg="off">Remove bot</button></div></div>`
+const tgCard=()=>tg.on?`<div class="card"><h3>Telegram bot</h3><p>${tg.chats.length?tg.chats.map(c=>esc(c.name)+(c.group?' (group)':'')).join(', '):'No chats yet.'}</p><p class="mu">Add the bot to the group, or ask a person to open the bot and press Start. Then tap Find chats.</p><label>Send security alerts to<select id="tg_alert"><option value="">Off</option>${tg.chats.filter(c=>!c.group).map(c=>`<option value="${esc(c.id)}" ${c.id===tg.alert?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="row"><button type="button" data-tg="find">Find chats</button><button type="button" class="danger" data-tg="off">Remove bot</button></div></div>`
   :`<form class="card" id="tgf"><h3>Telegram bot</h3><p class="mu">In Telegram, open @BotFather, send /newbot, and paste the token it gives.</p><label>Bot token<input type="password" id="tg_bot" autocomplete="off" required></label><button class="pri">Connect</button></form>`;
 const kindOf=x=>x.k==='news'?'news':'event';
 const liveItems=()=>(cfg.events||[]).filter(x=>kindOf(x)==='news'||!x.d||x.d>=today);
@@ -131,6 +131,10 @@ document.addEventListener('submit',async ev=>{
   if(ev.target.id!=='tgf') return;
   ev.preventDefault();
   try{await tgCall({op:'bot',bot:$('tg_bot').value.trim()});toast('Bot connected');render()}catch(err){fail(err)}
+});
+document.addEventListener('change',async ev=>{
+  if(ev.target.id!=='tg_alert') return;
+  try{await tgCall({op:'alert',id:ev.target.value});toast(tg.alert?'Alerts on':'Alerts off');render()}catch(err){fail(err);render()}
 });
 document.addEventListener('click',async ev=>{
   const t=ev.target.closest('[data-tg],[data-tgsend]');
