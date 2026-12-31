@@ -35,7 +35,9 @@ const Law = (() => {
   function unknown(text, R) {
     return [...String(text).matchAll(/\b(section|sec\.?|rule)\s*(\d{1,3}(?!\d)(?:-?[A-Z]{1,2}\b)?)/gi)].filter(m => {
       const rule = /^r/i.test(m[1]) ? 1 : 0, n = m[2].replace('-', '').toUpperCase();
-      return !R.some(r => r.r === rule && String(r.n).toUpperCase() === n);
+      const [, base, sub] = n.match(/^(\d+)([A-Z]*)$/);
+      // An inserted section such as 55-A is printed inside the text of section 55.
+      return !R.some(r => r.r === rule && (String(r.n).toUpperCase() === n || (sub && String(r.n) === base && new RegExp(`\\b${base}\\s*-?\\s*${sub}\\b`).test(r.x))));
     }).map(m => `${/^r/i.test(m[1]) ? 'Rule' : 'Section'} ${m[2]}`);
   }
   // Puts a "Find the section" button under each defect box. Choosing one types it in the box.

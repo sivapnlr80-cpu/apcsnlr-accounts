@@ -18,6 +18,7 @@ test('nothing is suggested for text without legal words', () => assert.deepEqual
 test('a section typed by hand that does not exist is reported', () => {
   assert.deepEqual(Law.unknown('Violates Section 999 of the Act and Rule 59 of the APCS Rules 1964', R), ['Section 999']);
   assert.deepEqual(Law.unknown('Section 45(1), APCS Act 1964', R), []);
+  assert.deepEqual(Law.unknown('Section 55-A of the Act', R), []);
 });
 test('a citation is added once', () => {
   const t = Law.add('Cash book not written.', R.find(r => r.r && r.n === '59'));
