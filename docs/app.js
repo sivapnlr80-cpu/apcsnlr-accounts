@@ -597,7 +597,9 @@ async function post(action,payload){
 async function api(action,body={}){
   const writes=['save','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
-  if(cfg.pinset&&(action==='save'||action==='diary'||(action==='config'&&body.config.diary))){editPass=editPass||await askPass();body={...body,pass:editPass}}
+  // The same list as the server's: whatever changes the books or the users needs the passphrase.
+  const guarded=['save','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
+  if(cfg.pinset&&guarded){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes){toast('Saving…',true);saving++}
   let j;
   try{j=await post(action,{action,...(device?{device}:{token}),...body})}finally{if(writes)saving--}
@@ -656,7 +658,12 @@ const reload=()=>(loading||Promise.resolve()).catch(()=>{}).then(load);
 const logIn=()=>api('login').then(j=>sessionStorage.setItem('sid',j.sid||'')).catch(()=>{});
 const HOME='https://connectcoops.sivapnlr80.workers.dev/';
 function logout(expired){
-  if(expired!==true) sessionStorage.removeItem('desk');
+  // The Audit Desk session lives on the server for hours, so signing out ends it there too.
+  if(expired!==true){
+    const desk=sessionStorage.getItem('desk');
+    if(desk) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'desk',op:'close',session:desk}),keepalive:true}).catch(()=>{});
+    sessionStorage.removeItem('desk');
+  }
   const sid=sessionStorage.getItem('sid');
   if(sid) fetch(CONFIG.API_URL,{method:'POST',body:JSON.stringify({action:'logout',sid}),keepalive:true}).catch(()=>{});
   sessionStorage.removeItem('sid');sessionStorage.removeItem('seen');localStorage.removeItem(SAVED);
