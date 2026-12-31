@@ -15,7 +15,7 @@ const today=iso(new Date());
 const fy=()=>{const [y,m]=today.split('-').map(Number);return (m<4?y-1:y)+'-04-01'};
 const amt=e=>num(e.c)+num(e.b);
 
-let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,isMaker=false,mine=new Set(),makerLog=[],me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
+let canWrite=false,isAdmin=false,isGuest=false,isEmp=false,isReader=false,isMaker=false,mine=new Set(),makerLog=[],waiting={},me='',rows={},cfg={open:{},heads:{},lock:'',enc:null},ready=false,key=null,users=[],logins=[],changes=[],requests=[],summary=null,asked=false,role='',viewAs='';
 const ROLE={admin:'Administrator',editor:'Editor',maker:'Maker',viewer:'EC member',reader:'Viewer',employee:'Member',guest:'Guest'};
 // Roles an admin can give. 'viewer' is the stored name of an EC member, 'reader' of a Viewer.
 const GIVE=[['employee','Member','yearly summary, news'],['viewer','EC Member','all accounts and meetings'],['reader','Viewer','all accounts, no meetings'],['maker','Maker','entries and new heads'],['editor','Editor','can enter'],['admin','Admin','everything']];
@@ -25,7 +25,7 @@ function setRole(){
   const r=role==='admin'&&viewAs||role;
   canWrite=r==='admin'||r==='editor';isAdmin=r==='admin';isEmp=r==='employee';isGuest=r==='guest';isReader=r==='reader';isMaker=r==='maker';
 }
-let ui={from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
+let ui={pass:new Set(),from:fy(),to:today,head:'diary',pick:new Set(),pickOpen:false,detail:false,kind:'R',sec:'open',mode:'cash',bulk:false,edit:null,draft:{}};
 
 // Heads that can have sub-heads: a sub-head is a saved head with g, listed right after its group.
 const SUBS=['creditors','debtors'];
@@ -49,9 +49,11 @@ async function addHead(h){
   return id;
 }
 // A transfer is a pair of entries between two heads, with no cash or bank in it.
-const isTransfer=e=>!!e.k&&!all().some(q=>q.k===e.k&&htype(q.h)==='bank');
+const isTransfer=e=>!!e.k&&!kept().some(q=>q.k===e.k&&htype(q.h)==='bank');
 const hname=k=>(heads()[k]||[k])[0];
 const htype=k=>(heads()[k]||[k,'expense'])[1];
+// A Maker's entry (x is 2) stays out of the accounts until an admin passes it.
+const waits=e=>num(e.x)===2,kept=()=>Object.values(rows).filter(e=>!e.x||waits(e));
 const all=()=>Object.values(rows).filter(e=>!e.x).sort((a,b)=>String(a.d).localeCompare(b.d)||b.s.localeCompare(a.s));
 const between=(f,t)=>all().filter(e=>e.d>=f&&e.d<=t);
 const cashAt=(d,inc)=>all().filter(e=>inc?e.d<=d:e.d<d).reduce((s,e)=>s+(e.s==='R'?1:-1)*num(e.c),num(cfg.open.cash));
@@ -72,7 +74,7 @@ function toast(t,stay){const m=$('msg');m.textContent=t;m.style.display='block';
 // Guests and employees are not sent the books, so they have the first page only.
 // A Maker enters and adds heads, but changes only that Maker's own entries. canWrite covers the diary lists too.
 const canEnter=()=>canWrite||isMaker,canHead=()=>isAdmin||isMaker;
-const canChange=e=>e.d>cfg.lock&&(canWrite||isMaker&&mine.has(e.id));
+const canChange=e=>e.d>cfg.lock&&(canWrite||isMaker&&waits(e)&&mine.has(e.id));
 const limited=()=>isGuest||isEmp;
 const allowed=v=>limited()?v==='home':(canEnter()||!['add','daybook','heads'].includes(v))&&!(v==='meet'&&(isReader||isMaker));
 const view=()=>{const v=location.hash.slice(1);return VIEWS[v]&&allowed(v)?v:'home'};
@@ -124,7 +126,7 @@ add(){
   :`<label>Note / name<input id="p" list="names" value="${esc(d.p)}" placeholder="Member, society or details"></label><datalist id="names">${[...new Set(all().map(e=>e.p))].map(p=>`<option value="${esc(p)}">`).join('')}</datalist>`}
   ${T||ui.edit?'':`<p><button type="button" class="link" data-set="bulk" data-v="${!ui.bulk}">${ui.bulk?'← Single entry':'+ Add many names at once'}</button></p>`}
   <div class="save"><button class="pri">${ui.edit?'Update':k==='R'?'Save money in':k==='P'?'Save money out':'Save transfer'}</button>${ui.edit?'<button type="button" data-act="cancel">Cancel</button>':''}</div></form>
-  ${ui.edit||!recent.length?'':`<div class="card"><h3>Recent entries</h3><ul class="recent">${recent.map(e=>`<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)}${num(e.b)?isTransfer(e)?' · Transfer':' · Bank':''}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${canChange(e)?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`).join('')}</ul><p><a href="#daybook">See all in Day Book →</a></p></div>`}</div>`;
+  ${ui.edit?'':makerWaits()}${ui.edit||!recent.length?'':`<div class="card"><h3>Recent entries</h3><ul class="recent">${recent.map(e=>`<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)}${num(e.b)?isTransfer(e)?' · Transfer':' · Bank':''}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${canChange(e)?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`).join('')}</ul><p><a href="#daybook">See all in Day Book →</a></p></div>`}</div>`;
 },
 daybook(){
   const es=between(ui.from,ui.to);
@@ -206,7 +208,7 @@ trial(){
 },
 heads(){
   const dis=isAdmin?'':'disabled',log=['maker','🖊️','Maker log','Entries and heads by Makers'];
-  const secs=isMaker?[['heads','📒','Account heads','Add or view ledger heads'],log]:[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],log,['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
+  const secs=isMaker?[['heads','📒','Account heads','Add or view ledger heads'],log]:[['open','💰','Opening balances','Cash, bank, assets, liabilities'],['heads','📒','Account heads','Add or view ledger heads'],['books','🔐','Backup & security','Lock date, passphrase, backup'],...(isAdmin?[['news','📰','News','Home page news, with image'],['events','📅','Events','Upcoming, on the home page'],['meet','🗓️','Meeting','Agenda, minutes, resolutions'],['users','👥','Users','Add or remove sign-ins'],['ai','🤖','AI usage','Credits used and balance'],['log','🕘','Login log',`${logins.length} sign-ins recorded`],['pass','✅','Pass entries',`${vouchers().length} waiting`],log,['undo','↩️','Reverse entries','Added or deleted entries']]:[])];
   if(!secs.some(x=>x[0]===ui.sec)) ui.sec=secs[0][0];
   const pick=`<div class="opts">${secs.map(([k,i,t,info])=>`<button type="button" data-set="sec" data-v="${k}" class="${ui.sec===k?'on':''}" aria-pressed="${ui.sec===k}"><span>${i}</span><b>${t}</b><small>${info}</small></button>`).join('')}</div>`;
   const panes={
@@ -220,7 +222,8 @@ heads(){
   ${cfg.enc?'<p>Encryption: ON (AES-256) <button data-act="decrypt">Turn off encryption</button></p>':all().length?'<p class="mu">Encryption: OFF. It can be turned on only before the first entry.</p>':'<form id="encf" class="row"><label>Passphrase (12+ characters)<input type="password" id="pass" autocomplete="new-password" minlength="12" required></label><button class="pri">Turn on encryption</button><p class="out">A lost passphrase cannot be recovered and the data becomes unreadable. Write it down safely. Type OK below to accept.</p><label>Confirm<input id="ok" required pattern="OK"></label></form>'}`:''}</div>`,
   log:()=>`<div class="card"><h3>Login log (last 200)</h3><p><button type="button" data-act="clearlog" class="danger" ${logins.length?'':'disabled'}>Clear log</button></p>${table(['Email','Login','Logout'],logins.map(l=>[esc(l.email),when(l.in),when(l.out)]))}</div>`,
   maker:makerPane,
-  undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
+  pass:passPane,
+  undo:()=>`<div class="card"><h3>Added / deleted entries (last 100)</h3>${table(['When','By','Action','Entry date','Particulars','Head','₹',''],changes.filter(c=>rows[c.id]).map(c=>{const e=rows[c.id],add=c.action==='add';return [when(c.at),esc(c.by),add?'Added':'Deleted',dmy(e.d),esc(e.p),esc(hname(e.h)),fmt(amt(e)),waits(e)?'Waiting':!e.x===add?`<button type="button" data-undo="${esc(c.id)}">${add?'Delete':'Restore'}</button>`:'Reversed']}),[6])}</div>`,
   ai:aiPane,
   news:newsPane,
   events:eventsPane,
@@ -230,15 +233,51 @@ heads(){
   return pick+panes[ui.sec]();
 }};
 
+// Waiting entries, with both sides of a bank or transfer entry as one.
+function vouchers(){
+  const by={};
+  for(const e of Object.values(rows))if(waits(e))(by[e.k||e.id]=by[e.k||e.id]||[]).push(e);
+  // The side that is not the bank or transfer head comes first.
+  const second=e=>/^(Transfer|Into bank|From bank): /.test(e.p);
+  return Object.entries(by).map(([k,list])=>({k,list:list.sort((a,b)=>second(a)-second(b))})).sort((a,b)=>a.list[0].d.localeCompare(b.list[0].d)||a.k.localeCompare(b.k));
+}
+const how=v=>v.list[1]?(isTransfer(v.list[0])?'Transfer: ':'Bank: ')+hname(v.list[1].h):htype(v.list[0].h)==='bank'?'Cash ↔ Bank':'Cash';
+function makerWaits(){
+  const list=isMaker?vouchers().filter(v=>mine.has(v.list[0].id)):[];
+  return list.length?`<div class="card"><h3>Waiting to be passed (${list.length})</h3><p class="mu">Not in the accounts yet. You can correct or delete these until an admin passes them.</p><ul class="recent">${list.map(v=>{const e=v.list[0];return `<li><i>${ICONS[e.h]||'🏷️'}</i><div><b>${esc(e.p)}</b><small>${esc(hname(e.h))} · ${dmy(e.d)} · ${esc(how(v))}</small></div><strong class="${e.s==='R'?'in':'out'}">${e.s==='R'?'+':'−'}₹${fmt(amt(e))}</strong><span>${canChange(e)?`<button type="button" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button type="button" data-del="${esc(e.id)}" aria-label="Delete">✕</button>`:''}</span></li>`}).join('')}</ul></div>`:'';
+}
+const picked=()=>vouchers().filter(v=>ui.pass.has(v.k));
+function passPane(){
+  const list=vouchers(),n=picked().length,t=s=>picked().map(v=>v.list[0]).filter(e=>e.s===s).reduce((x,e)=>x+amt(e),0);
+  if(!list.length) return '<div class="card"><h3>Pass entries</h3><p class="mu">No Maker entries are waiting.</p></div>';
+  return `<div class="card"><h3>Pass entries</h3><p class="mu">These are not in the accounts yet. Choose the entries, then pass or reject them. The passphrase is asked each time.</p>
+  <p><label class="allpass"><input type="checkbox" data-pass="*" ${n===list.length?'checked':''}> <b>Select all (${list.length})</b></label></p>
+  ${table(['','Date','Maker','Head','Particulars','Received / paid by','Receipt ₹','Payment ₹'],list.map(v=>{const e=v.list[0];return [`<input type="checkbox" data-pass="${esc(v.k)}" ${ui.pass.has(v.k)?'checked':''} aria-label="Choose ${esc(e.p)}">`,dmy(e.d),esc(waiting[e.id]?.by),esc(hname(e.h)),esc(e.p),esc(how(v)),e.s==='R'?fmt(amt(e)):'',e.s==='P'?fmt(amt(e)):'']}),[6,7])}
+  <p>${n} chosen · Receipts <b class="in">₹${fmt(t('R'))}</b> · Payments <b class="out">₹${fmt(t('P'))}</b></p>
+  <div class="row"><button type="button" class="pri" data-act="pass" ${n?'':'disabled'}>Pass</button><button type="button" class="danger" data-act="reject" ${n?'':'disabled'}>Reject</button></div></div>`;
+}
+const passCard=()=>{const n=isAdmin?vouchers().length:0;return n?`<p class="card warn">🖊️ ${n} Maker ${n>1?'entries are':'entry is'} waiting to be passed. <a href="#heads" data-topass>Open</a></p>`:''};
+async function passNow(reject){
+  noPreview();
+  const list=picked().flatMap(v=>v.list);
+  if(!list.length) return;
+  if(reject&&!confirm(`Reject ${picked().length} chosen? They will not come into the accounts.`)) return;
+  editPass='';
+  await api('pass',{reject:!!reject,items:list.map(e=>({id:e.id,at:waiting[e.id]?.at}))});
+  for(const e of list) rows[e.id].x=reject?1:0;
+  ui.pass.clear();render();toast(reject?'Rejected':'Passed into the accounts');
+  reload().catch(()=>{});
+}
+
 // Entries and heads made by Makers, newest first. A Maker is sent only that Maker's own.
 function makerPane(){
   const people=[...new Set(makerLog.map(l=>l.by))].sort(),who=people.includes(ui.maker)?ui.maker:'',list=makerLog.filter(l=>!who||l.by===who);
-  const DID={add:'Entry added',update:'Entry edited',delete:'Entry deleted',head:'Head created'};
+  const DID={add:'Entry added',update:'Entry edited',delete:'Entry deleted',head:'Head created',pass:'Passed',reject:'Rejected'};
   const line=l=>{
     if(l.action==='head') return [when(l.at),esc(l.by),DID.head,'',esc(heads()[l.id]?hname(l.id):l.p),TYPES[htype(l.id)]||'','',''];
     // With encryption on, the log has no details, so the entry as it is now is shown.
     const e=l.h?l:rows[l.id]&&{...rows[l.id],a:amt(rows[l.id])};
-    return [when(l.at),esc(l.by),DID[l.action]||esc(l.action),dmy(l.d),e?esc(hname(e.h)):'',e?esc(e.p):'',e&&e.s==='R'?fmt(e.a):'',e&&e.s==='P'?fmt(e.a):''];
+    return [when(l.at),esc(l.by),(DID[l.action]||esc(l.action))+(l.o?`<br><small>by ${esc(l.o)}</small>`:''),dmy(l.d),e?esc(hname(e.h)):'',e?esc(e.p):'',e&&e.s==='R'?fmt(e.a):'',e&&e.s==='P'?fmt(e.a):''];
   };
   return `<div class="card"><h3>Maker log (last 500)</h3>${people.length>1?`<div class="row"><label>Maker<select data-ui="maker"><option value="all">All</option>${people.map(p=>`<option ${p===who?'selected':''}>${esc(p)}</option>`).join('')}</select></label></div>`:''}${list.length?table(['When','Maker','Action','Entry date','Head','Particulars','Receipt ₹','Payment ₹'],list.map(line),[6,7]):'<p class="mu">Nothing recorded yet.</p>'}</div>`;
 }
@@ -335,7 +374,8 @@ async function save(entries){
   noPreview();
   const list=[];
   for(const [id,e] of Object.entries(entries)){
-    const o={id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x?1:0,m:e.m||''};
+    const o={id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x&&!waits(e)?1:isMaker?2:0,m:e.m||''};
+    e.x=o.x;
     list.push(key?{id,d:o.d,x:o.x,enc:await seal(o)}:o);
   }
   for(let i=0;i<list.length;i+=200) await api('save',{entries:list.slice(i,i+200)});
@@ -348,11 +388,11 @@ async function submit(){
   keep();
   const d=ui.draft,out={},k=ui.kind;
   if(ui.edit){
-    const o=all().find(e=>e.id===ui.edit);
+    const o=kept().find(e=>e.id===ui.edit);
     if(!o) return toast('Entry no longer exists');
     const bank=num(o.b)>0,v=num(d.a),base={d:d.d,p:d.p,m:o.s==='R'&&(d.h==='diary'||d.h==='diary_old')?d.m||'':o.m||''};
     out[o.id]={s:o.s,h:d.h,...base,c:bank?0:v,b:bank?v:0,k:o.k||null,x:0};
-    if(o.k) for(const q of all().filter(e=>e.k===o.k&&e.id!==o.id)) out[q.id]={s:q.s,h:q.h,d:d.d,p:q.p,c:0,b:v,k:q.k,x:0};
+    if(o.k) for(const q of kept().filter(e=>e.k===o.k&&e.id!==o.id)) out[q.id]={s:q.s,h:q.h,d:d.d,p:q.p,c:0,b:v,k:q.k,x:0};
   }else if(k==='T'){
     out[newId()]={d:d.d,s:d.dir,h:d.bank,p:d.p||(d.dir==='P'?'Cash deposit':'Cash withdrawal'),c:num(d.a),b:0};
   }else{
@@ -384,9 +424,9 @@ async function submit(){
     }
   }
   await save(out);
-  toast(ui.edit?'Updated':'Saved');
+  toast((ui.edit?'Updated':'Saved')+(isMaker?'. It waits for an admin to pass it':''));
   ui.draft={d:d.d,h:d.h,bank:d.bank,dir:d.dir,th:d.th};
-  if(ui.edit){ui.edit=null;location.hash='daybook'}
+  if(ui.edit){ui.edit=null;if(!isMaker)location.hash='daybook'}
   render();
 }
 
@@ -406,6 +446,7 @@ document.addEventListener('click',async ev=>{
   // Close the Reports menu on an outside click or after a choice.
   const menu=$('nav').querySelector('details');
   if(menu&&(!menu.contains(ev.target)||ev.target.closest('a'))) menu.open=false;
+  if(ev.target.closest('[data-topass]')) ui.sec='pass';
   if(ev.target.closest('.pick summary')) ui.pickOpen=!ui.pickOpen;
   if(ev.target.closest('a.off,button.off')) return toast('You are not authorized to view');
   const t=ev.target.closest('button');if(!t) return;
@@ -420,11 +461,11 @@ document.addEventListener('click',async ev=>{
   else if(t.dataset.head){keep();ui.draft.h=t.dataset.head;render()}
   else if(t.dataset.day){keep();ui.draft.d=t.dataset.day;render()}
   else if(t.dataset.set){keep();const v=t.dataset.v;ui[t.dataset.set]=v==='true'?true:v==='false'?false:v;if(t.dataset.set==='kind')delete ui.draft.h;render()}
-  else if(t.dataset.edit){const e=all().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e),m:e.m||''};location.hash='add';render()}
+  else if(t.dataset.edit){const e=kept().find(x=>x.id===t.dataset.edit);ui.edit=e.id;ui.kind=e.s;ui.bulk=false;ui.draft={d:e.d,h:e.h,p:e.p,a:amt(e),m:e.m||''};location.hash='add';render()}
   else if(t.dataset.del){
     if(t.textContent!=='Sure?'){t.textContent='Sure?';setTimeout(()=>t.textContent='✕',3000);return}
-    const e=all().find(x=>x.id===t.dataset.del),out={};
-    for(const q of all().filter(q=>q.id===e.id||(e.k&&q.k===e.k))){const {id,...r}=q;out[id]={...r,x:1}}
+    const e=kept().find(x=>x.id===t.dataset.del),out={};
+    for(const q of kept().filter(q=>q.id===e.id||(e.k&&q.k===e.k))){const {id,...r}=q;out[id]={...r,x:1}}
     try{await save(out);toast('Deleted')}catch(err){fail(err)}
   }
   else if(t.dataset.undo){
@@ -438,6 +479,11 @@ document.addEventListener('click',async ev=>{
   else if(t.dataset.udel){
     if(!confirm(`Remove ${t.dataset.udel}?`)) return;
     try{await api('user',{email:t.dataset.udel,role:''});await reload();toast('User removed');render()}catch(err){fail(err)}
+  }
+  else if(t.dataset.act==='pass'||t.dataset.act==='reject'){
+    t.disabled=true;
+    try{await passNow(t.dataset.act==='reject')}catch(err){fail(err);reload().catch(()=>{})}
+    t.disabled=false;
   }
   else if(t.dataset.act==='addsub'){
     keep();t.disabled=true;
@@ -454,12 +500,12 @@ document.addEventListener('click',async ev=>{
       toast('Decrypting… keep this tab open',true);
       await reload();
       await api('decrypt',{
-        entries:Object.entries(rows).map(([id,e])=>({id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:e.x?1:0,m:e.m||''})),
+        entries:Object.entries(rows).map(([id,e])=>({id,d:e.d,s:e.s,h:e.h,p:e.p,c:e.c,b:e.b,k:e.k||'',x:num(e.x),m:e.m||''})),
         diary:Object.entries(diary).map(([id,r])=>({id,data:JSON.stringify(r)}))});
       cfg.enc=null;key=null;toast('Encryption is off');render();
     }catch(err){fail(err)}
   }
-  else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};location.hash='daybook'}
+  else if(t.dataset.act==='cancel'){ui.edit=null;ui.draft={};if(isMaker)render();else location.hash='daybook'}
   else if(t.dataset.act==='bulkxlsx'||t.dataset.act==='bulkpdf'){
     const sheets=['cash',...Object.keys(heads())].filter(k=>ui.pick.has(k)).map(k=>ledgerSheet(k)),name=`APCSNLR_ledgers_${ui.from}_${ui.to}`;
     if(!sheets.length) return toast('Select at least one head');
@@ -503,7 +549,12 @@ document.addEventListener('submit',async ev=>{
 document.addEventListener('change',async ev=>{
   const t=ev.target;
   try{
-    if(t.dataset.pick){
+    if(t.dataset.pass){
+      const k=t.dataset.pass;
+      for(const x of k==='*'?vouchers().map(v=>v.k):[k]) ui.pass[t.checked?'add':'delete'](x);
+      t.blur();render();
+    }
+    else if(t.dataset.pick){
       const k=t.dataset.pick;
       const keys=k==='*'?[...$('main').querySelectorAll('[data-pick]')].map(x=>x.dataset.pick).filter(x=>x!=='*'):[k];
       for(const x of keys) ui.pick[t.checked?'add':'delete'](x);
@@ -654,10 +705,10 @@ async function post(action,payload){
   }
 }
 async function api(action,body={}){
-  const writes=['save','head','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
+  const writes=['save','pass','head','diary','config','user','pin','decrypt','clearlog','media','request','decline','telegram','meeting'].includes(action);
   if(writes&&stale) throw Error('still getting the latest data, try again in a moment');
   // The same list as the server's: whatever changes the books or the users needs the passphrase.
-  const guarded=['save','head','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
+  const guarded=['save','pass','head','diary','user','decrypt','clearlog'].includes(action)||action==='config'&&Object.keys(body.config).some(k=>k!=='events');
   if(cfg.pinset&&guarded){editPass=editPass||await askPass();body={...body,pass:editPass}}
   if(writes){toast('Saving…',true);saving++}
   let j;
@@ -674,7 +725,7 @@ localStorage.removeItem('last');
 const emailOf=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email.toLowerCase()}catch{return''}};
 let stale=false,loading=null;
 async function apply(j){
-  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];mine=new Set(j.mine||[]);makerLog=j.makerLog||[];role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
+  me=j.email;tg=j.telegram||tg;meetings=j.meetings||[];users=j.users||[];logins=j.logins||[];changes=j.changes||[];mine=new Set(j.mine||[]);makerLog=j.makerLog||[];waiting=j.waiting||{};role=j.role;requests=j.requests||[];summary=j.summary||null;asked=!!j.request;setRole();
   cfg={open:{},heads:{},lock:'',enc:null,diary:{},...j.config};
   if(cfg.enc&&!key){
     ready=false;

@@ -1,5 +1,8 @@
 const COLS = ['id', 'd', 's', 'h', 'p', 'c', 'b', 'k', 'x', 'm', 'enc', 'by', 'at'];
 const DATA = COLS.indexOf('by');
+// x of an entry: 0 in the accounts, 1 deleted, 2 made by a Maker and waiting for an admin to pass it.
+const X = COLS.indexOf('x');
+const WAITING = 2;
 const ROLES = ['admin', 'editor', 'maker', 'viewer', 'reader', 'employee'];
 // Built-in heads for the employees' summary (types as in docs/app.js).
 const INCOME = ['diary', 'diary_old', 'sale', 'sale_diary', 'rent_room', 'rent_apgb', 'interest', 'other_income'];
@@ -46,7 +49,7 @@ function doPost(ev) {
     // A Maker adds entries and heads only, and may correct what that Maker entered.
     const maker = role === 'maker';
     // Everything that changes the books, or who may change them, needs the passphrase. News and events do not.
-    const guarded = ['save', 'head', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
+    const guarded = ['save', 'pass', 'head', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
     if (guarded && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
@@ -59,6 +62,7 @@ function doPost(ev) {
       if (req.action === 'enroll') device = enroll(email);
       else if (req.action === 'unenroll') dropDevices((r) => r[0] === sha(String(req.device)));
       else if (req.action === 'save' && (canWrite || maker)) saveEntries(req.entries, email, maker);
+      else if (req.action === 'pass' && role === 'admin') passEntries(req, email);
       else if (req.action === 'head' && (role === 'admin' || maker)) saveHead(req.head, email, maker);
       else if (req.action === 'diary' && canWrite) saveDiary(req.rows, email);
       else if (req.action === 'config' && role === 'admin') saveConfig(req.config, email);
@@ -92,7 +96,7 @@ function loadFor(email, role) {
   const admin = role === 'admin';
   const entries = readEntries();
   // Admins also get the employees' summary, to see the page as an employee does.
-  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' || role === 'maker' ? [] : readMeetings(), mine: role === 'maker' ? entriesBy(email) : undefined, makerLog: admin ? readMakerLog() : role === 'maker' ? readMakerLog(email) : [], users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
+  return { email: email, role: role, summary: admin ? yearSummary(config, entries) : undefined, config: config, entries: entries, diary: readDiary(), meetings: role === 'reader' || role === 'maker' ? [] : readMeetings(), waiting: admin ? waitingEntries() : undefined, mine: role === 'maker' ? entriesBy(email) : undefined, makerLog: admin ? readMakerLog() : role === 'maker' ? readMakerLog(email) : [], users: admin ? readUsers() : [], logins: admin ? readLogins() : [], requests: admin ? requests() : [], changes: admin ? readChanges() : [], telegram: admin ? telegramView(telegramState()) : undefined };
 }
 
 // Yearly totals by head. Heads added by the association are grouped, as their names may be private.
@@ -727,13 +731,13 @@ const entriesBy = (email) => sheet('Entries').getDataRange().getValues().slice(1
 // What Makers do is also kept in a tab of its own.
 function makerSheet() {
   const ss = SpreadsheetApp.getActive();
-  return ss.getSheetByName('MakerLog') || ss.insertSheet('MakerLog').appendRow(['time', 'email', 'action', 'id', 'date', 'side', 'head', 'particulars', 'amount']);
+  return ss.getSheetByName('MakerLog') || ss.insertSheet('MakerLog').appendRow(['time', 'email', 'action', 'id', 'date', 'side', 'head', 'particulars', 'amount', 'passed or rejected by']);
 }
 
 function readMakerLog(email) {
   if (!sheet('MakerLog')) return [];
   return makerSheet().getDataRange().getValues().slice(1).filter((r) => !email || String(r[1]) === email).slice(-500).reverse()
-    .map((r) => ({ at: new Date(r[0]).getTime(), by: String(r[1]), action: r[2], id: String(r[3]), d: String(r[4]), s: r[5], h: String(r[6]), p: String(r[7]), a: Number(r[8]) || 0 }));
+    .map((r) => ({ at: new Date(r[0]).getTime(), by: String(r[1]), action: r[2], id: String(r[3]), d: String(r[4]), s: r[5], h: String(r[6]), p: String(r[7]), a: Number(r[8]) || 0, o: String(r[9] || '') }));
 }
 
 // Adds one new head; an existing head cannot be changed here.
@@ -752,6 +756,49 @@ function saveHead(head, email, maker) {
   if (maker) makerSheet().appendRow([new Date(), safe(email), 'head', safe(id), '', '', safe(id), safe(n), '']);
 }
 
+// Who made each waiting entry, and when it was last changed.
+function waitingEntries() {
+  const out = {};
+  sheet('Entries').getDataRange().getValues().slice(1).forEach((r) => {
+    if (Number(r[X]) === WAITING) out[r[0]] = { by: String(r[DATA]), at: new Date(r[DATA + 1]).getTime() };
+  });
+  return out;
+}
+
+// An admin passes waiting entries into the accounts, or rejects them. The page sends the time of each
+// entry as it was shown, so one that the Maker changed meanwhile is not passed unseen.
+function passEntries(req, email) {
+  const sh = sheet('Entries');
+  const data = sh.getDataRange().getValues();
+  const config = getConfig();
+  const seen = new Map((req.items || []).map((o) => [String(o.id), Number(o.at)]));
+  const rows = data.filter((r, i) => i && seen.has(String(r[0])));
+  if (!rows.length || rows.length !== seen.size || rows.some((r) => Number(r[X]) !== WAITING || new Date(r[DATA + 1]).getTime() !== seen.get(String(r[0])))) throw new Error('These entries have changed, look at them again');
+  // Both sides of a bank or transfer entry go together.
+  const pairs = rows.map((r) => r[COLS.indexOf('k')]).filter(Boolean);
+  if (data.some((r, i) => i && Number(r[X]) === WAITING && pairs.indexOf(r[COLS.indexOf('k')]) >= 0 && !seen.has(String(r[0])))) throw new Error('These entries have changed, look at them again');
+  if (!req.reject && config.lock && rows.some((r) => r[1] <= config.lock)) throw new Error('Books are locked up to ' + config.lock);
+  const logs = [];
+  const made = rows.map((r) => {
+    logs.push([new Date(), safe(email), req.reject ? 'delete' : 'pass', safe(req.reject ? JSON.stringify(r.slice(0, DATA)).slice(0, 2000) : r[0])]);
+    r[X] = req.reject ? 1 : 0;
+    return makerLine(String(r[DATA]), req.reject ? 'reject' : 'pass', Object.fromEntries(COLS.map((c, j) => [c, r[j]])), config.enc, email);
+  });
+  writeEntries(sh, data);
+  appendAudit(logs);
+  appendRows(makerSheet(), made);
+}
+
+const makerLine = (maker, action, e, enc, by) => [new Date(), maker, action, e.id, e.d]
+  .concat(enc ? ['', '', '', ''] : [e.s, e.h, String(e.p || ''), (Number(e.c) || 0) + (Number(e.b) || 0)], by || '').map(safe);
+
+function writeEntries(sh, data) {
+  if (data.length < 2) return;
+  const body = data.slice(1).map((r) => r.map(safe));
+  if (data.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length - sh.getMaxRows());
+  sh.getRange(2, 1, body.length, COLS.length).setValues(body);
+}
+
 function saveEntries(list, email, maker) {
   const sh = sheet('Entries');
   const data = sh.getDataRange().getValues();
@@ -766,14 +813,17 @@ function saveEntries(list, email, maker) {
     if (config.enc ? !e.enc : !(['R', 'P'].indexOf(e.s) >= 0 && Number(e.c) >= 0 && Number(e.b) >= 0)) throw new Error('Bad entry');
     const i = index[e.id];
     const old = i === undefined ? null : data[i];
+    e.x = Number(e.x) === 1 ? 1 : maker ? WAITING : 0;
     const row = COLS.map((c) => safe(e[c] === undefined ? '' : e[c]));
     row[DATA] = email;
     row[DATA + 1] = new Date();
     const same = old && COLS.slice(0, DATA).every((c, j) => String(old[j]) === String(e[c] === undefined ? '' : e[c]));
     if (same) return;
-    if (maker && old && String(old[DATA]) !== email) throw new Error('A Maker can change only the entries that Maker made');
+    const waits = !!old && Number(old[X]) === WAITING;
+    if (maker && old && !(waits && String(old[DATA]) === email)) throw new Error('A Maker can change only the entries that Maker made, until they are passed');
+    if (!maker && waits) throw new Error('This entry is waiting to be passed');
     if (lockDate && (e.d <= lockDate || (old && old[1] <= lockDate))) throw new Error('Books are locked up to ' + lockDate);
-    if (maker) made.push([new Date(), email, old ? (e.x ? 'delete' : 'update') : 'add', e.id, e.d].concat(config.enc ? ['', '', '', ''] : [e.s, e.h, String(e.p || ''), (Number(e.c) || 0) + (Number(e.b) || 0)]).map(safe));
+    if (maker) made.push(makerLine(email, old ? (e.x === 1 ? 'delete' : 'update') : 'add', e, config.enc));
     if (old) data[i] = row.map((v) => (typeof v === 'string' && v[0] === "'" ? v.slice(1) : v));
     else {
       index[e.id] = data.length;
@@ -782,11 +832,7 @@ function saveEntries(list, email, maker) {
     const details = old ? JSON.stringify(old.slice(0, DATA)) : e.id;
     logs.push([new Date(), safe(email), old ? (e.x ? 'delete' : 'update') : 'add', safe(details.slice(0, 2000))]);
   });
-  if (data.length > 1) {
-    const body = data.slice(1).map((r) => r.map(safe));
-    if (data.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length - sh.getMaxRows());
-    sh.getRange(2, 1, body.length, COLS.length).setValues(body);
-  }
+  writeEntries(sh, data);
   appendAudit(logs);
   if (made.length) appendRows(makerSheet(), made);
 }

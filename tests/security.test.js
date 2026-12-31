@@ -124,6 +124,39 @@ test('a Maker needs the passphrase and cannot pass the lock date', () => {
   eq.match(call({ ...mk, pass: PASS }).error, /locked/);
 });
 
+test('a Maker entry counts only after an admin passes it with the passphrase', () => {
+  const { call, sheets } = makers(), mk = (e) => call({ token: 'mk', action: 'save', pass: PASS, entries: [].concat(e) });
+  call({ action: 'pin', pin: PASS });
+  const a = { ...entry, id: 'a', c: 0, b: 40, k: 'z', x: 2 }, b2 = { ...a, id: 'b', s: 'P', h: 'creditors' };
+  eq.equal(mk([a, b2]).ok, true);
+  const x = () => Object.fromEntries(sheets.Entries.d.slice(1).map((r) => [r[0], Number(r[8])]));
+  const load = () => call({ action: 'load' }), item = (id) => ({ id, at: load().waiting[id].at });
+  eq.deepEqual(x(), { e1: 0, a: 2, b: 2 });
+  eq.equal(load().summary[2026].income.diary, 500);
+  eq.equal(load().waiting.a.by, 'mk@example.test');
+  const items = [item('a'), item('b')];
+  eq.equal(call({ action: 'pass', items }).error, 'Wrong passphrase');
+  for (const t of ['mk', 'ed']) eq.equal(call({ token: t, action: 'pass', pass: PASS, items }).error, 'Not allowed');
+  eq.match(call({ token: 'ed', action: 'save', pass: PASS, entries: [a] }).error, /waiting to be passed/);
+  eq.match(call({ action: 'pass', pass: PASS, items: [items[0]] }).error, /changed/);
+  eq.match(call({ action: 'pass', pass: PASS, items: [{ id: 'a', at: 1 }, items[1]] }).error, /changed/);
+  eq.deepEqual(x(), { e1: 0, a: 2, b: 2 });
+  eq.equal(call({ action: 'pass', pass: PASS, items }).ok, true);
+  eq.deepEqual(x(), { e1: 0, a: 0, b: 0 });
+  eq.equal(load().summary[2026].income.diary, 540);
+  eq.match(mk({ ...a, b: 90 }).error, /until they are passed/);
+  eq.match(call({ action: 'pass', pass: PASS, items }).error, /changed/);
+  mk({ ...entry, id: 'c' });
+  eq.equal(call({ action: 'pass', reject: true, pass: PASS, items: [item('c')] }).ok, true);
+  eq.equal(x().c, 1);
+  eq.match(mk({ ...entry, id: 'c' }).error, /until they are passed/);
+  eq.deepEqual(load().makerLog.map((l) => [l.action, l.id, l.o]).slice(0, 4), [['reject', 'c', 'admin@example.test'], ['add', 'c', ''], ['pass', 'b', 'admin@example.test'], ['pass', 'a', 'admin@example.test']]);
+  mk({ ...entry, id: 'd' });
+  const d = [item('d')];
+  call({ action: 'config', pass: PASS, config: { lock: '2026-06-30' } });
+  eq.match(call({ action: 'pass', pass: PASS, items: d }).error, /locked/);
+});
+
 // ---------- client
 const app = () => read('docs/app.js');
 const fn = (start) => { const s = app(), i = s.indexOf(start); return s.slice(i, s.indexOf('\n}', i) + 2); };
@@ -136,7 +169,7 @@ test('the page sends the passphrase with every guarded action', async () => {
   };
   vm.createContext(ctx);
   vm.runInContext(fn('async function api(') + ';this.api = api;', ctx);
-  for (const [a, body] of [['save'], ['head'], ['diary'], ['user'], ['decrypt'], ['clearlog'], ['config', { config: { lock: '' } }], ['config', { config: { open: {} } }]]) {
+  for (const [a, body] of [['save'], ['pass'], ['head'], ['diary'], ['user'], ['decrypt'], ['clearlog'], ['config', { config: { lock: '' } }], ['config', { config: { open: {} } }]]) {
     await ctx.api(a, body);
     eq.equal(sent.pop().pass, 'PW', a);
   }

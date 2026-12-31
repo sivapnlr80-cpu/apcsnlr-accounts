@@ -41,7 +41,7 @@ Admins add or remove users in Settings. The server sends each role only its own 
 | guest (any Google account) | news and events, and a form to ask for employee access |
 | `employee` | news and events, and yearly income and expenses by head |
 | `viewer` (EC member) | all accounts and the diary abstract, read only, with downloads |
-| `maker` | the accounts without meetings; adds entries and heads, corrects own entries only. Kept in the Sheet's `MakerLog` tab and shown in Settings > Maker log |
+| `maker` | the accounts without meetings; adds entries and heads; an entry counts only after an admin passes it in Settings > Pass entries with the passphrase, and the Maker can correct it until then. Kept in the Sheet's `MakerLog` tab and shown in Settings > Maker log |
 | `editor`, `admin` | the accounts with meetings, with entry; `admin` also has Settings and access requests |
 
 Heads added in Settings are shown to employees together as "Other". With encryption on, the server cannot read the amounts, so employees get no summary. Do not share the Sheet itself with members.
