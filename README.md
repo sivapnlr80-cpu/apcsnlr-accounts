@@ -68,4 +68,4 @@ After changing a file in `docs/audit`, raise its `?v=` number in `index.html` an
 
 After changing `Code.gs`: Deploy → Manage deployments → edit → New version.
 
-Settings can set a passphrase that is asked before saving entries, Day Book changes and Diary changes (checked by the server). It does not encrypt data.
+Settings can set a passphrase that is asked before saving entries, Day Book and Diary changes, changing the lock date, opening balances or account heads, adding or removing users, turning encryption off and clearing the login log (checked by the server). News and events do not need it. It does not encrypt data.

@@ -43,8 +43,9 @@ function doPost(ev) {
     }
     if (role === 'employee' && ['enroll', 'unenroll'].indexOf(req.action) < 0) return reply({ error: 'Not allowed' });
     const canWrite = role === 'admin' || role === 'editor';
-    const writes = req.action === 'save' || req.action === 'diary' || (req.action === 'config' && req.config && req.config.diary !== undefined);
-    if (writes && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
+    // Everything that changes the books, or who may change them, needs the passphrase. News and events do not.
+    const guarded = ['save', 'diary', 'user', 'decrypt', 'clearlog'].indexOf(req.action) >= 0 || (req.action === 'config' && Object.keys(req.config || {}).some((k) => k !== 'events'));
+    if (guarded && !pinOk(req.pass)) return reply({ error: 'Wrong passphrase' });
     if (req.action === 'pin' && !pinOk(req.old)) return reply({ error: 'Wrong previous passphrase' });
     if (req.action === 'enroll' && req.device) return reply({ error: 'Not allowed' });
     if (req.action === 'aiuse') return reply(role === 'admin' ? aiUse() : { error: 'Not allowed' });
@@ -584,6 +585,8 @@ function saveUser(req, email) {
 }
 
 function decrypt(req, email) {
+  // It rewrites every entry with what the page sends, so it must do nothing unless the books are encrypted.
+  if (!getConfig().enc) throw new Error('Encryption is off');
   const rewrite = (name, list, build) => {
     const sh = sheet(name);
     const byId = new Map(list.map((o) => [String(o.id), o]));
