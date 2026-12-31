@@ -497,6 +497,7 @@ function reports() {
   main.innerHTML = h; if (rep === 'fr') full(); if (rep === 'ly') desk.lastFigures($('full'));
   main.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { rep = b.dataset.p; draw(); });
   main.querySelectorAll('[data-df]').forEach(t => t.onchange = () => change(s => { s.audit.answers[t.dataset.df].defect = t.value.trim(); }));
+  if (typeof Law !== 'undefined') Law.wire(main, '[data-df]');
   if ($('ge')) $('ge').onclick = () => go(anyHeads() ? 'heads' : 'type'); main.querySelectorAll('[data-gt]').forEach(b => b.onchange = () => change(s => E.apply(s, { op: 'head.type', head: b.dataset.gt, type: b.value }), 'Saved. The reports are updated.'));
   if ($('gu')) $('gu').onclick = () => go('upload'); if ($('xl')) $('xl').onclick = excel;
 }
